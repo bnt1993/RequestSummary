@@ -1,0 +1,9 @@
+/app.html
+/bin/
+/obj/
+/Data/
+*.xlsx
+*.xlsm
+
+*.db
+*.db-*

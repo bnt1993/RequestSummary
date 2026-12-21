@@ -914,7 +914,7 @@
       </div><span class="quick-count"><span id="current-count">0</span><small> dòng</small></span>
       <button type="button" class="button primary table-export" id="export-btn" data-permission="export">↓ Xuất Excel theo bộ lọc</button></div>
     </div>
-    <div class="report-note" id="join-note">Đối chiếu theo PO + Item + mã vật tư</div>
+    <div class="report-note" id="join-note">Đối chiếu theo mã SAP + số PO</div>
     <div class="table-scroll-tip">↔ Kéo ngang để xem các cột · ↕ Cuộn xuống/lên để tải tiếp/trước · Tiêu đề cột luôn hiển thị khi cuộn · Nhấp đúp xem GR</div>
     <div class="table-scroller" id="table-scroller" role="region" tabindex="0" aria-label="Bảng PO và GR có thể cuộn ngang">
       <table id="report-table"><thead><tr>
@@ -1192,7 +1192,7 @@ const english={
   "≥ 80 ngày":"≥ 80 days",
   "dòng":"rows",
   "↓ Xuất Excel theo bộ lọc":"↓ Export filtered data to Excel",
-  "Đối chiếu theo PO + Item + mã vật tư":"Match by PO, item and material code",
+  "Đối chiếu theo mã SAP + số PO":"Match by PO, item and material code",
   "↔ Kéo ngang để xem các cột · ↕ Cuộn xuống/lên để tải tiếp/trước · Tiêu đề cột luôn hiển thị khi cuộn · Nhấp đúp xem GR":"Scroll horizontally for more columns. Scroll down or up for more rows. Double-click a row to view its receipts.",
   "Bảng PO và GR có thể cuộn ngang":"Horizontally scrollable PO and GR table",
   "Số PO":"PO number",
@@ -1345,7 +1345,7 @@ const english={
   "Tỷ lệ nhận":"Receipt percentage",
   "Đơn giá":"Unit price",
   "Lưu ý dữ liệu":"Data notes",
-  "Chưa có GR khớp PO + Item + mã vật tư":"No GR matches this PO, item and material code",
+  "Chưa có GR khớp mã SAP + số PO":"No GR matches this PO, item and material code",
   "Chưa có dữ liệu PO hợp lệ":"No valid PO data",
   "Cần nạp sheet PO để đối chiếu":"Load the PO sheet to match receipts",
   "Chưa có dữ liệu GR hợp lệ":"No valid GR data",
@@ -1354,7 +1354,7 @@ const english={
   " dòng trong sheet PO":" rows in the PO sheet",
   " · loại ":" · excluded ",
   " dòng PO khác 48":" PO lines with other prefixes",
-  " dòng GR có mã vật tư khác PO":" GR lines with a different material from the PO",
+  " dòng GR không khớp cặp SAP + PO":" GR lines with a different material from the PO",
   " dòng GR thiếu số dòng chứng từ; được giữ để tránh bỏ nhầm":" GR lines without document item numbers retained for review",
   " chứng từ GR trùng đã bỏ qua":" duplicate GR entries skipped",
   " dòng PO có ngày không hợp lệ":" PO lines with invalid dates",
@@ -1362,7 +1362,7 @@ const english={
   " dòng PO cần kiểm tra đơn vị GR":" PO lines with GR units to review",
   "Đã đọc ":"Read ",
   " dòng PO, ":" PO lines, ",
-  " dòng GR · đối chiếu theo PO + Item + mã vật tư":" GR lines · matched by PO, item and material code",
+  " dòng GR · đối chiếu theo mã SAP + số PO":" GR lines · matched by PO, item and material code",
   "Nguồn dữ liệu cần kiểm tra":"Check the data sources",
   "Có PO · chưa nạp sheet GR":"PO found · GR sheet not loaded",
   "Có PO · chưa nhập GR":"PO found · no receipt",
@@ -1674,7 +1674,7 @@ function mapFields(source,kind){
   if(!Array.isArray(source)||!Array.isArray(source[0]))throw sourceError("Nguồn {} không có dòng tiêu đề dạng mảng.",[kind.toUpperCase()]);
   const headers=source[0].map(String),out={};
   for(const [k,list] of Object.entries(aliases[kind]))out[k]=findCol(headers,list);
-  for(const key of (kind==="po"?["po","item","material","poQty"]:["po","item","material","movement","qty"])){
+  for(const key of (kind==="po"?["po","material","poQty"]:["po","material","movement","qty"])){
     if(out[key]<0)throw sourceError("Nguồn {} thiếu cột bắt buộc: {}",[kind.toUpperCase(),aliases[kind][key][0]]);
   }
   return out;
@@ -1682,14 +1682,27 @@ function mapFields(source,kind){
 function cell(row,col){return col<0?"":row[col]??""}
 function buildReport(poData,grData,allow105=false,only48=true){
   const p=mapFields(poData,"po"),g=mapFields(grData,"gr");
-  const grByKey=new Map(),seen=new Set();
-  let ignored=0,duplicates=0,invalidQty=0,unitMismatches=0,missingReceiptItem=0;
+  const grByKey=new Map(),seen=new Set(),pairs=new Map(),orders=new Set();
+  const pair=(po,sap)=>JSON.stringify([po,sap]);
+  for(const raw of poData.slice(1)){
+    if(!Array.isArray(raw))continue;
+    const po=normalizeCode(cell(raw,p.po)),sap=normalizeCode(cell(raw,p.material));
+    if(!po||!sap)continue;
+    orders.add(po);
+    const key=pair(po,sap),item=itemCode(cell(raw,p.item));
+    if(!pairs.has(key))pairs.set(key,{count:0,items:new Map(),ambiguous:false});
+    const group=pairs.get(key);group.count++;group.items.set(item,(group.items.get(item)||0)+1);
+  }
+  let mismatch=0,ignored=0,duplicates=0,invalidQty=0,unitMismatches=0,missingReceiptItem=0;
   const signs={"101":1,"102":-1};if(allow105){signs["105"]=1;signs["106"]=-1}
   for(const raw of grData.slice(1)){
     if(!Array.isArray(raw))continue;
     const po=normalizeCode(cell(raw,g.po)),item=itemCode(cell(raw,g.item)),
       material=normalizeCode(cell(raw,g.material)),movement=String(cell(raw,g.movement)).trim();
-    if(!po||!item||!material||!(movement in signs)){ignored++;continue}
+    if(!po||!material||!(movement in signs)){ignored++;continue}
+    const key=pair(po,material),group=pairs.get(key);
+    if(!group){if(orders.has(po))mismatch++;ignored++;continue}
+    if(group.count>1&&(!item||group.items.get(item)!==1)){group.ambiguous=true;ignored++;continue}
     const doc=normalizeCode(cell(raw,g.doc)),docItem=itemCode(cell(raw,g.docItem));
     const date=excelDate(cell(raw,g.date)),dedup=doc&&docItem?doc+"|"+docItem+"|"+date:"";
     if(doc&&!docItem)missingReceiptItem++;
@@ -1702,11 +1715,10 @@ function buildReport(poData,grData,allow105=false,only48=true){
     const entry={date,doc,docItem,movement,qty:Math.abs(qty)*signs[movement],
       unit:String(cell(raw,g.unit)).trim(),bill:String(cell(raw,g.bill)).trim(),
       material,po,item};
-    const key=po+"|"+item;
     if(!grByKey.has(key))grByKey.set(key,[]);
     grByKey.get(key).push(entry);
   }
-  const rows=[];let mismatch=0,invalidDate=0;
+  const rows=[];let invalidDate=0;
   let excludedPO=0;
   for(const raw of poData.slice(1)){
     if(!Array.isArray(raw))continue;
@@ -1720,19 +1732,17 @@ function buildReport(poData,grData,allow105=false,only48=true){
     // incomplete record as "Cần kiểm tra" rather than silently dropping it.
     const poDate=excelDate(cell(raw,p.poDate));
     if(!poDate)invalidDate++;
-    const related=(grByKey.get(po+"|"+item)||[]).filter(x=>{
-      const exact=x.material.toUpperCase()===material.toUpperCase();
-      if(!exact)mismatch++;
-      return exact;
-    }).sort((a,b)=>b.date.localeCompare(a.date)||b.doc.localeCompare(a.doc));
+    const group=pairs.get(pair(po,material));
+    const related=(grByKey.get(pair(po,material))||[]).filter(x=>group?.count===1||x.item===item).sort((a,b)=>b.date.localeCompare(a.date)||b.doc.localeCompare(a.doc));
     const ordered=number(cell(raw,p.poQty));
     const poQty=Number.isFinite(ordered)?ordered:NaN;
     const unit=String(cell(raw,p.unit)).trim();
     const unitMismatch=related.some(r=>!unitCode(unit)||!unitCode(r.unit)||unitCode(r.unit)!==unitCode(unit));
     if(unitMismatch)unitMismatches++;
-    const grQty=unitMismatch?NaN:sumQuantities(related.map(r=>r.qty));
+    const grQty=unitMismatch||group?.ambiguous?NaN:sumQuantities(related.map(r=>r.qty));
     const issues=[];
-    if(!item||!material)issues.push(translateLabel("Thiếu Item hoặc mã vật tư"));
+    if(!po||!material)issues.push("Thiếu số PO hoặc mã SAP");
+    if(group?.ambiguous)issues.push("Trùng SAP + PO, không xác định được Item của GR");
     if(!Number.isFinite(poQty)||poQty<=0)issues.push(translateLabel("Số lượng PO không hợp lệ"));
     if(unitMismatch)issues.push(translateLabel("Đơn vị PO/GR khác nhau hoặc còn thiếu; chưa có hệ số quy đổi"));
     if(related.some(r=>!Number.isFinite(r.qty)))issues.push(translateLabel("Số lượng GR không hợp lệ"));
@@ -1748,7 +1758,7 @@ function buildReport(poData,grData,allow105=false,only48=true){
       buyer:String(cell(raw,p.buyer)).trim(),unit,unitMismatch,issues,
       netPrice:number(cell(raw,p.netPrice)),currency:String(cell(raw,p.currency)).trim(),
       receipts:related};
-    row.status=!item||!material?"invalid":calculateStatus(row);
+    row.status=!po||!material?"invalid":calculateStatus(row);
     row.searchText=foldText([row.po,row.item,row.material,row.description,row.supplier,
       row.buyer,row.plant,row.bill,row.key,row.week,weekText(row.week)].join(" "));
     rows.push(row);
@@ -1959,7 +1969,7 @@ function openDetail(r){
   for(const x of r.receipts){const tr=document.createElement("tr");
     for(const v of [x.doc||"—",displayDate(x.date),x.movement,fmt(x.qty),x.unit,x.bill||"—"])td(tr,v);
     body.appendChild(tr)}
-  if(!r.receipts.length){const row=document.createElement("tr"),empty=td(row,translateLabel("Chưa có GR khớp PO + Item + mã vật tư"));
+  if(!r.receipts.length){const row=document.createElement("tr"),empty=td(row,translateLabel("Chưa có GR khớp mã SAP + số PO"));
     empty.colSpan=6;body.appendChild(row)}
   id("details-dialog").showModal();
 }
@@ -1976,7 +1986,7 @@ function renderPODataStatus(){
   const warnings=[];
   if(!state.gr.length)warnings.push(translateLabel("Chưa có dữ liệu GR hợp lệ; chưa thể tính số lượng đã nhận"));
   for(const [count,message] of [
-    [info.mismatch," dòng GR có mã vật tư khác PO"],
+    [info.mismatch," dòng GR không khớp cặp SAP + PO"],
     [info.missingReceiptItem," dòng GR thiếu số dòng chứng từ; được giữ để tránh bỏ nhầm"],
     [info.duplicates," chứng từ GR trùng đã bỏ qua"],
     [info.invalidDate," dòng PO có ngày không hợp lệ"],
@@ -1985,7 +1995,7 @@ function renderPODataStatus(){
   ])if(count)warnings.push(fmt(count)+translateLabel(message));
   state.warnings=warnings;
   id("join-note").textContent=warnings.length?warnings.join(" · "):
-    translateLabel("Đã đọc ")+fmt(info.totalPO)+translateLabel(" dòng PO, ")+fmt(info.totalGR)+translateLabel(" dòng GR · đối chiếu theo PO + Item + mã vật tư");
+    translateLabel("Đã đọc ")+fmt(info.totalPO)+translateLabel(" dòng PO, ")+fmt(info.totalGR)+translateLabel(" dòng GR · đối chiếu theo mã SAP + số PO");
 }
 function reportFresh(){
   state.reportError="";
@@ -2024,7 +2034,7 @@ const REQUEST_COLUMNS={
   lot:["Lot size of reorder"],qty:["Qty need to order","Required Qty"],
   unit:["Unit"],price:["Price(EUR)"],amount:["Amount(EUR)"],
   orderType:["OrderType"],note:["Note"],supplier:["Supplier"],
-  hall:["Hall"],status:["Status"],po:["PO No.","PO No","Purchase order"],
+  hall:["Hall"],status:["Status"],po:["PO No.","PO No","Purchase order","PO","PO Number","Purchasing Document","Pur. Doc."],
   orderedDate:["Ordered date","PO date"]
 };
 const REQUEST_LINK_LABELS={
@@ -2076,7 +2086,7 @@ function buildRequestReport(source,poRows,opts={}){
   const header=source[0],cols={};
   for(const [key,names] of Object.entries(REQUEST_COLUMNS))
     cols[key]=findCol(header,names);
-  for(const key of ["sap","date","qty","status","po"]){
+  for(const key of ["sap","date","qty"]){
     if(cols[key]<0)throw sourceError("Sheet Request thiếu cột: {}",[REQUEST_COLUMNS[key][0]]);
   }
   const byPO=new Map();
@@ -2091,11 +2101,11 @@ function buildRequestReport(source,poRows,opts={}){
     const c=key=>cols[key]>=0?raw[cols[key]]??"":"";
     const sap=normalizeCode(c("sap")),po=normalizeCode(c("po"));
     const matchesPO=po&&opts.poReady?byPO.get(po)||[]:[];
-    const matches=matchesPO.filter(p=>normalizeCode(p.material)===sap);
+    const matches=!sap?[]:matchesPO.filter(p=>normalizeCode(p.material)===sap);
     const linked=matches.length>0;
     const units=new Set(matches.map(p=>unitCode(p.unit)));
     const unitMismatch=units.size>1||matches.some(p=>p.unitMismatch);
-    const invalidPO=matches.some(p=>!Number.isFinite(p.poQty)||p.poQty<=0||!p.item||!p.material);
+    const invalidPO=matches.some(p=>!Number.isFinite(p.poQty)||p.poQty<=0||!p.po||!p.material);
     const invalidGR=matches.some(p=>!Number.isFinite(p.grQty));
     const negativeGR=matches.some(p=>p.grQty<0);
     const poQty=linked&&!invalidPO&&units.size<=1?sumQuantities(matches.map(p=>p.poQty)):NaN;
@@ -2124,6 +2134,7 @@ function buildRequestReport(source,poRows,opts={}){
     r.weekKey=r.week?(r.weekYear?r.weekYear+"-W"+r.week.slice(2):r.week):"";
     r.weekLabel=r.week?requestWeekLabel(r.weekKey,"vi"):"—";
     r.sourceStatus=r.status;
+    if(!r.po&&!r.status)r.status="Chưa có PO";
     if(r.po){
       r.status=["partial","complete"].includes(r.link)?"Done":r.link==="no-gr"?"Waiting for GR":"Cần kiểm tra";
     }

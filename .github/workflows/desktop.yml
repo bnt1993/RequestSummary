@@ -1,0 +1,38 @@
+name: Request Summary Windows
+on:
+  push:
+    branches: [desktop-offline, main]
+    paths: ['desktop/**', 'Report.html', '.github/workflows/desktop.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+      - name: Prepare report
+        run: node prepare.cjs
+      - name: Publish portable application
+        run: dotnet publish -c Release -r win-x64 --self-contained true -o ../out -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
+      - name: Check local accounts, real XLSX, report UI and viewer
+        run: |
+          $proc = Start-Process ../out/RequestSummary.exe -ArgumentList '--self-test' -Wait -PassThru
+          Get-Content ../out/self-test.log
+          if ($proc.ExitCode -ne 0) { throw "Self-test failed" }
+          New-Item -ItemType Directory -Path ../package
+          Copy-Item ../out/RequestSummary.exe, ./HUONG-DAN.txt ../package
+      - uses: actions/upload-artifact@v6
+        with:
+          name: RequestSummary-Windows-x64
+          path: package/
+          if-no-files-found: error
