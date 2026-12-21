@@ -10,6 +10,7 @@ static class Program
     [STAThread]
     static int Main(string[] args)
     {
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
         ApplicationConfiguration.Initialize();
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
         bool test = args.Contains("--self-test");
@@ -21,7 +22,7 @@ static class Program
             if (!first) { MessageBox.Show("Request Summary đang mở."); return 0; }
             using var window = new MainWindow(data, test);
             Application.Run(window);
-            if (window.Failure != null) throw window.Failure;
+            if (window.Failure != null) throw new Exception("Application error",window.Failure);
             return 0;
         } catch (Exception ex) {
             if (test) SelfTest.Log(ex.ToString());
