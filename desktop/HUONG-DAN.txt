@@ -1,0 +1,19 @@
+REQUEST SUMMARY  |  WINDOWS 64-BIT
+
+Giải nén ZIP vào thư mục có quyền ghi. Mở RequestSummary.exe.
+Ứng dụng dùng Microsoft Edge WebView2 Runtime. Nếu máy thiếu thành phần này, dùng bộ cài Evergreen Standalone Installer x64 của Microsoft.
+Không cần cài Excel, Python, .NET riêng hoặc khởi động dịch vụ web.
+
+Lần đầu, người phụ trách mở Quản trị viên và tạo mật khẩu từ 10 ký tự. Bấm Chọn Excel và mở file .xlsx chứa ba sheet PO, GR, Request. Giữ đường dẫn này khi thay file.
+Nhấn Đăng xuất để trở về màn hình chọn quyền. Chọn Xem báo cáo để đọc dữ liệu không cần mật khẩu.
+Khi có thay đổi, lưu file Excel rồi bấm Làm mới dữ liệu. Ứng dụng đọc lại file khi mở báo cáo. Ô công thức dùng giá trị đã lưu trong Excel.
+Để đổi file, vào Quản trị viên và chọn lại Excel. Nếu chọn nhầm file thiếu sheet hoặc cột, đường dẫn đã lưu vẫn được giữ.
+Tab PO/GR kế thừa bộ lọc số PO bắt đầu bằng 48. Đối chiếu Request dùng tất cả số PO.
+Dòng đầu tiên có dữ liệu ở mỗi sheet phải chứa tiêu đề. Tên cột tối thiểu theo mẫu báo cáo gốc
+PO       Pur. Doc. | Item | Material | PO Quantity
+GR       Purchase order | Item | Material | Movement Type | Quantity
+Request  SAP No | Requested date | Qty need to order | Status | PO No.
+Để đối chiếu đơn vị, giữ cả OUn trong PO, Unit of Entry trong GR và Unit trong Request.
+
+Cấu hình lưu tại Data\settings.json bên cạnh file EXE. Không lưu bản sao Excel vào cấu hình. Khi cập nhật, thay file EXE và giữ thư mục Data. Mỗi máy cần đọc được đường dẫn Excel.
+Mật khẩu kiểm soát chức năng trong ứng dụng. Người có quyền ghi vào thư mục Data có thể thay cấu hình. Nên dùng quyền Windows để giới hạn ghi thư mục Data cho quản trị viên và chỉ cấp quyền đọc file Excel cho người xem. Thiết lập mật khẩu trước khi chia sẻ thư mục. Không đưa cấu hình hay workbook nội bộ lên GitHub.

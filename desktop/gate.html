@@ -1,0 +1,54 @@
+<style>
+.auth-screen{background:#f1f5f6;overflow:auto;font-family:"Segoe UI",Arial,sans-serif}
+.gate{display:grid;grid-template-columns:40fr 55fr;width:min(920px,96%);border-radius:22px;overflow:hidden;background:white;box-shadow:0 20px 64px #173d4b17;min-height:470px}
+.gate aside{background:#123946;padding:46px 34px;color:white;display:flex;flex-direction:column;align-items:start}
+.gate aside svg{background:#ffffff13;border:1px solid #ffffff38;border-radius:13px;padding:10px}
+.gate aside h2{font-size:40px;letter-spacing:-1.6px;line-height:1.08;margin:29px 0 13px}
+.gate aside p{font-size:15px;color:#c7dcdf;line-height:1.65;margin:0}
+.gate aside footer{margin-top:auto;color:#b6d4d8;font-size:13px;letter-spacing:.4px;border-top:1px solid #ffffff25;padding-top:18px;width:100%}
+.gate .auth-card{width:100%;align-self:center;padding:38px 44px;box-shadow:none;border:0}
+.gate .auth-card h1{font-size:27px;color:#173541;letter-spacing:-.65px}
+.gate .auth-card p{font-size:14px;margin:9px 0 24px}
+.gate .choice{padding:21px 17px;border-radius:12px;background:#fff;display:flex;align-items:center;width:100%;color:#1d3746;border:1px solid #d9e3e6;gap:16px;text-align:left;margin:13px 0}
+.gate #view{color:#08675f;background:#f2faf8;border-color:#92c5bd}
+.gate .choice:hover,.gate #view:hover{border-color:#0e837d;background:#e9f7f5}
+.choice svg{flex-shrink:0}.choice b{font-size:17px;display:block}.choice small{display:block;color:#5f7482;margin-top:5px;font-size:13px}.choice i{margin-left:auto;font-size:24px;font-style:normal}
+.gate .primary,#upload-btn{background:#086d70;color:white;border-color:#086d70}.gate .button{font-size:14px}
+#back{margin:0 0 22px;padding:0;color:#086d70;border:0;background:none}
+#source-warning{padding:12px 15px;margin:10px 0;border:1px solid #edc67a;color:#7a490c;background:#fff8e8;border-radius:10px;font-size:14px;overflow-wrap:anywhere}
+#change-dialog{max-width:420px}#password-change{display:grid;gap:14px;padding:20px}
+#change-error{min-height:16px;color:#972e35}
+</style>
+<div class="auth-screen" id="auth-screen">
+<div class="gate">
+<aside>
+<svg width="54" height="54" viewBox="0 0 32 32" fill="none" stroke="#d1f2ec" stroke-width="2.3" stroke-linejoin="round"><path d="M4 5h24v22H4zM4 12h24M12 12v15M4 20h24"/></svg>
+<h2>Request<br>Summary</h2>
+<p>Theo dõi yêu cầu vật tư, đơn mua hàng và tiến độ nhập kho.</p>
+<footer>Excel &nbsp; / &nbsp; Request &nbsp; → &nbsp; PO &nbsp; → &nbsp; GR</footer>
+</aside>
+<section class="auth-card">
+<button id="back" hidden>← Chọn chế độ khác</button>
+<h1 id="auth-title">Chọn chế độ truy cập</h1>
+<p id="auth-intro">Mở báo cáo trên máy tính này.</p>
+<div id="choices">
+<button id="view" class="choice"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.3"/></svg><span><b>Xem báo cáo</b><small>Truy cập ngay, không cần mật khẩu</small></span><i>›</i></button>
+<button id="admin" class="choice"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M12 2l8 3v6q0 7-8 11Q4 18 4 11V5Z M8 12l3 3 5-6"/></svg><span><b>Quản trị viên</b><small>Chọn file Excel và xuất báo cáo</small></span><i>›</i></button>
+</div>
+<form id="auth" hidden>
+<div class="field"><label for="pass">Mật khẩu quản trị</label><input id="pass" type="password" autocomplete="off" required maxlength="256"></div>
+<div id="repeat-field" class="field"><label for="repeat">Nhập lại mật khẩu</label><input id="repeat" type="password" autocomplete="off" maxlength="256"></div>
+<button id="sign" class="button primary" type="submit">Đăng nhập</button>
+</form>
+<div class="auth-error" id="auth-error" role="alert"></div>
+</section>
+</div></div>
+<dialog id="change-dialog"><form id="password-change">
+<h2>Đổi mật khẩu</h2>
+<div class="field"><label for="old">Mật khẩu hiện tại</label><input id="old" type="password" autocomplete="off" required></div>
+<div class="field"><label for="next">Mật khẩu mới (ít nhất 10 ký tự)</label><input id="next" type="password" minlength="10" maxlength="256" required></div>
+<div class="field"><label for="verify">Nhập lại mật khẩu mới</label><input id="verify" type="password" required></div>
+<div id="change-error" role="alert"></div><div>
+<button type="button" id="cancel-change" class="button">Hủy</button>
+<button type="submit" class="button primary">Lưu mật khẩu</button></div>
+</form></dialog>
