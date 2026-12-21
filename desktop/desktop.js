@@ -179,7 +179,8 @@ id("sync-data").onclick=async()=>{
       const empty=sourceKinds.filter(k=>!mapping[k].length);
       preview={sheets:batch.sheets,sources:batch.sources,mapping};
       renderSources();
-      const summary=fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
+      const missing=mapping.Request.filter(r=>!r[0]).length;
+      const summary=(missing?fmt(missing)+" dòng chưa có PO, không tự ghép theo SAP. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
       syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);
       id("sync-data").textContent="Lưu vào .db";
     }else{

@@ -85,6 +85,21 @@ static class SelfTest
         }
         Task Run(string code)=>web.ExecuteScriptAsync(code);
         await Wait("window.POGR && document.querySelector('#admin')","Report initialized");
+        await Wait("""
+            (()=>{
+              const po=[['Pur. Doc.','Item','Material','PO Quantity','OUn'],['4801','10','A',8,'EA'],['4802','20','A',5,'EA'],['4801','30','B',2,'EA']];
+              const gr=[['Purchase order','Item','Material','Movement Type','Quantity','Unit'],['4801','99','A','101',3,'EA'],['4802','20','A','101',5,'EA'],['4801','10','B','101',2,'EA']];
+              const rows=POGR.buildReport(po,gr,false,false).rows;
+              const req=[['SAP No','Requested date','Qty need to order'],['A','2026-11-26',8]];
+              const opts={poReady:true,grReady:true};
+              const missing=POGR.buildRequestReport(req,rows,opts)[0];
+              req[0].push('PO No.');req[1].push('4801');
+              const found=POGR.buildRequestReport(req,rows,opts)[0];
+              po.push(['4801','99','A',3,'EA']);
+              const split=POGR.buildReport(po,gr,false,false).rows;
+              return missing.link==='missing' && missing.matches.length===0 && found.grQty===3 && rows[1].grQty===5 && rows[2].grQty===2 && split[0].grQty===0 && split[3].grQty===3;
+            })()
+            ""","SAP plus PO isolation, missing PO and repeated item split");
         await Run("document.querySelector('#admin').click()");
         await Wait("!document.querySelector('#auth').hidden","Admin setup");
         await Run("document.querySelector('#pass').value=document.querySelector('#repeat').value='test-offline-1'; document.querySelector('#sign').click()");

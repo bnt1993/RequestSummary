@@ -41,6 +41,7 @@ static class ExcelSources
                     throw new InvalidOperationException("Chưa chọn sheet.");
                 if(src.Files==null) {
                     var single=ReadOne(src,sheet);
+                    if(kind=="Request")PrepareRequest(single.rows,Path.GetFileName(src.Path));
                     sources[kind]=single.meta;
                     sheets[kind]=single.rows;
                 } else {
@@ -103,6 +104,26 @@ static class ExcelSources
         var template=Inspect(paths[0],kind);
         return new(path,Auto,[Auto,..template.Options],Files:paths.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray());
     }
+    static void PrepareRequest(List<object?[]> rows,string filename)
+    {
+        var headers=rows[0].ToList();
+        for(int i=0;i<headers.Count;i++){
+            if(i>0&&Key(headers[i-1])=="totalamount" && headers[i] is double)headers[i]="Summary value";
+            if(Key(headers[i]) is "pono" or "po" or "purchaseorder" or "ponumber" or "purchasingdocument" or "purdoc")
+                headers[i]="PO No.";
+        }
+        foreach(string name in new[]{"PO No.","Status","File Name"}){
+            if(!headers.Any(x=>Key(x)==Key(name)))headers.Add(name);
+        }
+        int file=headers.FindIndex(x=>Key(x)=="filename");
+        rows[0]=headers.ToArray();
+        for(int i=1;i<rows.Count;i++){
+            var row=rows[i];
+            if(row.Length<headers.Count)Array.Resize(ref row,headers.Count);
+            if(string.IsNullOrWhiteSpace(row[file]?.ToString()))row[file]=filename;
+            rows[i]=row;
+        }
+    }
     static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
     static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice)
     {
@@ -116,6 +137,7 @@ static class ExcelSources
                 var sheet=choice==Auto?current.Sheet:choice;
                 if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
                 var (meta,rows)=ReadOne(current,sheet);
+                if(kind=="Request")PrepareRequest(rows,Path.GetFileName(path));
                 var names=rows[0].Select(Key).ToArray();
                 var keys=names.Select((k,i)=>k+"#"+names.Take(i).Count(x=>x==k)).ToArray();
                 if(template==null){
