@@ -42,7 +42,9 @@ sealed class MainWindow : Form
     readonly string workspace;
     bool busy, initialized;
     string html = "";
-    string? candidate;
+    readonly ReportStore store;
+    Dictionary<string,Source>? draft;
+    ImportBatch? candidate;
     public Exception? Failure;
     public MainWindow(string directory, bool testing)
     {
@@ -53,6 +55,7 @@ sealed class MainWindow : Form
         WindowState = FormWindowState.Maximized;
         Controls.Add(browser);
         data = new LocalData(directory);
+        store = new ReportStore(directory,data);
         test = testing;
         workspace = directory;
         Shown += Start;
@@ -88,7 +91,7 @@ sealed class MainWindow : Form
             using var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("app.html")!);
             html=reader.ReadToEnd();
             web.NavigateToString(html);
-            if (test) { await SelfTest.Exercise(web); Close(); }
+            if (test) { await SelfTest.Exercise(web,workspace); Close(); }
         } catch(Exception ex) { Failure=ex; Close(); }
     }
     async void MessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -107,13 +110,13 @@ sealed class MainWindow : Form
             switch (action) {
                 case "status": result = new { setup = data.IsSetup }; break;
                 case "login": case "view": case "setup":
-                    candidate = null;
+                    draft = null; candidate = null;
                     var password = Value("password");
                     await Task.Run(() => data.SignIn(action, password));
                     result = new { admin = data.Admin };
                     break;
                 case "logout":
-                    candidate=null;
+                    draft=null; candidate=null;
                     data.SignOut();
                     initialized=false;
                     web.NavigateToString(html);
@@ -123,27 +126,47 @@ sealed class MainWindow : Form
                     var next = Value("password");
                     await Task.Run(() => data.ChangePassword(old, next));
                     break;
-                case "pick":
+                case "sources":
                     data.RequireAdmin();
                     candidate = null;
+                    draft = await Task.Run(store.Sources);
+                    result = new { sources=draft, location=store.Location };
+                    break;
+                case "pick":
+                    data.RequireAdmin();
+                    var kind = Value("kind");
+                    if(draft==null || !ExcelSources.Kinds.Contains(kind))throw new InvalidOperationException("Chưa chọn nguồn.");
+                    candidate = null;
                     string path;
-                    if (test) path = Path.Combine(workspace, "Sample.xlsx");
+                    if (test) path = SelfTest.FileFor(workspace,kind);
                     else {
-                        using var picker = new OpenFileDialog { Filter="Excel (*.xlsx)|*.xlsx", Title="Chọn file có PO, GR và Request" };
+                        using var picker = new OpenFileDialog { Filter="Excel (*.xlsx)|*.xlsx", Title="Chọn file cho "+kind };
                         if (picker.ShowDialog(this) != DialogResult.OK) { result = false; break; }
                         path=picker.FileName;
                     }
-                    result = await Task.Run(() => LocalData.Workbook(path));
-                    candidate = path;
+                    result = draft[kind] = await Task.Run(() => ExcelSources.Inspect(path,kind));
+                    break;
+                case "stage":
+                    data.RequireAdmin();
+                    candidate = null;
+                    if(draft==null)throw new InvalidOperationException("Cần chọn lại nguồn.");
+                    var choices = msg.GetProperty("choices").Deserialize<Dictionary<string,string>>()!;
+                    candidate = await Task.Run(() => ExcelSources.Stage(draft,choices));
+                    result = candidate.Payload;
                     break;
                 case "commit":
                     data.RequireAdmin();
-                    data.SetSource(candidate ?? throw new InvalidOperationException("Chưa chọn file."));
+                    var batch=candidate ?? throw new InvalidOperationException("Chưa có dữ liệu đối chiếu.");
                     candidate = null;
+                    await Task.Run(()=>store.Save(batch,msg.GetProperty("mapping")));
+                    draft=null;
+                    break;
+                case "discard":
+                    data.RequireAdmin();
+                    candidate=null; draft=null;
                     break;
                 case "read":
-                    if(!data.SignedIn) throw new UnauthorizedAccessException();
-                    result = await Task.Run(() => LocalData.Workbook(data.Source));
+                    result = await Task.Run(store.Read);
                     break;
                 default: throw new InvalidOperationException("Thao tác không hợp lệ.");
             }

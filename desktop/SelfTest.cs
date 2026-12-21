@@ -1,11 +1,13 @@
 using System.IO.Compression;
+using Microsoft.Data.Sqlite;
+using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
 namespace RequestSummary;
 static class SelfTest
 {
     public static void Log(string message) => File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "self-test.log"),message+"\n");
-    static void Sample(string path, bool omitRequest)
+    static void Sample(string path, int only=0)
     {
         using var zip = ZipFile.Open(path,ZipArchiveMode.Create);
         void Add(string name,string xml) {
@@ -22,7 +24,9 @@ static class SelfTest
             ["SAP No|Requested date|Qty need to order|Status|PO No.|Unit|Description|File Name|Amount(EUR)","123|2026-10-01|8|Done|4800000211|EA|Vòng bi|Test_WK40.xlsx|40"]
         ];
         string sheets="",refs="",types="";
-        for(int i=1;i<=(omitRequest?2:3);i++) {
+        for(int i=1;i<=3;i++) {
+            if(only!=0 && only!=i)continue;
+            if(only!=0) names[i-1]="Sheet1";
             var rows=sets[i-1].Select((line,n)=>"<row r='"+(n+1)+"'>"+string.Concat(line.Split('|').Select((v,j)=>
                 $"<c r='{(char)('A'+j)}{n+1}' t='inlineStr'><is><t>{v}</t></is></c>"))+"</row>");
             Add($"xl/worksheets/sheet{i}.xml",$"<worksheet xmlns='{main}'><sheetData>{string.Concat(rows)}</sheetData></worksheet>");
@@ -35,14 +39,20 @@ static class SelfTest
         Add("xl/workbook.xml",$"<workbook xmlns='{main}' xmlns:r='{rel}'><sheets>{sheets}</sheets></workbook>");
         Add("xl/_rels/workbook.xml.rels",$"<Relationships xmlns='{pack}'>{refs}</Relationships>");
     }
+    public static string FileFor(string root,string kind) => Path.Combine(root,kind,"Excel "+kind+".xlsx");
     public static void Prepare(string root, LocalData data)
     {
-        string path=Path.Combine(root,"Sample.xlsx"), bad=Path.Combine(root,"Missing.xlsx");
-        Sample(path,false); Sample(bad,true);
-        LocalData.Workbook(path);
-        try { LocalData.Workbook(bad); throw new Exception("Missed missing sheet"); }
-        catch (InvalidDataException e) when (e.Message.Contains("Request")) {}
-        Log("PASS Excel reader and missing Request sheet");
+        var legacy=Path.Combine(root,"all.xlsx");
+        Sample(legacy);
+        var old=ExcelSources.Kinds.ToDictionary(k=>k,k=>new Source(legacy,k,[k]));
+        var oldBatch=ExcelSources.Stage(old,ExcelSources.Kinds.ToDictionary(k=>k,k=>k));
+        if(oldBatch.Sheets["PO"].Count!=3)throw new Exception("Old workbook failed");
+        int n=0;
+        foreach(var kind in ExcelSources.Kinds) {
+            Directory.CreateDirectory(Path.Combine(root,kind));
+            Sample(FileFor(root,kind),++n);
+        }
+        Log("PASS old workbook and three separate XLSX files");
         var test=new LocalData(Path.Combine(root,"accounts"));
         test.SignIn("setup","test-demo-1");
         test.ChangePassword("test-demo-1","test-demo-2");
@@ -51,18 +61,18 @@ static class SelfTest
         catch(UnauthorizedAccessException) {}
         test.SignIn("login","test-demo-2");
         test.SignIn("view","");
-        try { test.SetSource(path); throw new Exception("Viewer edited source"); }
+        try { new ReportStore(root,test).Save(oldBatch,default); throw new Exception("Viewer edited source"); }
         catch(UnauthorizedAccessException) {}
         Log("PASS password rotation, incorrect password and native viewer restrictions");
     }
-    public static async Task Exercise(CoreWebView2 web)
+    public static async Task Exercise(CoreWebView2 web,string root)
     {
         async Task Wait(string check,string step) {
             for (int i=0;i<120;i++) {
                 await Task.Delay(120);
                 if(await web.ExecuteScriptAsync("Boolean("+check+")")=="true") { Log("PASS "+step); return; }
             }
-            throw new Exception(step+" "+await web.ExecuteScriptAsync("document.body.innerText.slice(0,800)"));
+            throw new Exception(step+" "+await web.ExecuteScriptAsync("document.body.innerText.slice(0,800)+document.querySelector('#sync-info')?.textContent"));
         }
         Task Run(string code)=>web.ExecuteScriptAsync(code);
         await Wait("window.POGR && document.querySelector('#admin')","Report initialized");
@@ -71,12 +81,51 @@ static class SelfTest
         await Run("document.querySelector('#pass').value=document.querySelector('#repeat').value='test-offline-1'; document.querySelector('#sign').click()");
         await Wait("!document.querySelector('#source-warning').hidden && !document.querySelector('#upload-btn').disabled","No source on first launch");
         await Run("document.querySelector('#upload-btn').click()");
+        await Wait("document.querySelector('#pick-PO') && !document.querySelector('#pick-PO').disabled","Source manager");
+        foreach(var kind in ExcelSources.Kinds) {
+            await Run($"document.querySelector('#pick-{kind}').click()");
+            await Wait($"document.querySelector('#sheet-{kind}').value==='Sheet1' && !document.querySelector('#pick-{kind}').disabled",kind+" single-sheet auto selection");
+        }
+        await Run("document.querySelector('#sync-data').click()");
+        await Wait("document.querySelector('#sync-data').textContent==='Lưu vào .db'","Preview");
+        var dbPath=Path.Combine(root,"RequestSummary.db");
+        if(File.Exists(dbPath)) throw new Exception("Wrote without confirmation");
+        await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelectorAll('#report-body tr[data-report-row]').length===1 && POGR.getRequestState().rows[0].grQty===5 && POGR.getRequestState().rows[0].link==='partial' && !document.querySelector('#upload-btn').disabled","PO prefix filter, 101/102 and Request link");
         await Run("document.querySelector('#tab-request-dashboard').click()");
         await Wait("document.querySelector('#dash-detail-body tr')","Dashboard");
+        var reader=new LocalData(root);
+        reader.SignIn("login","test-offline-1");
+        var store=new ReportStore(root,reader);
+        var sources=store.Sources();
+        if(sources.Values.Select(s=>s.Path).Distinct().Count()!=3)throw new Exception("Missing persisted paths");
+        void CheckDatabase() {
+            using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
+            db.Open();
+            using var cmd=db.CreateCommand();
+            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=1 AND (SELECT COUNT(*) FROM sources)=3";
+            if(Convert.ToInt32(cmd.ExecuteScalar())!=1)throw new Exception("SQLite snapshot mismatch");
+        }
+        CheckDatabase();
+        Log("PASS SQLite relational tables and saved mappings");
+        var choices=sources.ToDictionary(pair=>pair.Key,pair=>pair.Value.Sheet);
+        var staged=ExcelSources.Stage(sources,choices);
+        var invalid=JsonSerializer.Deserialize<JsonElement>("""{"PO":[["1","","","","","",0,0,0,""],["2","","","","","",0,0,0,""]],"GR":[],"Request":[]}""");
+        try { store.Save(staged,invalid); throw new Exception("Accepted incomplete GR"); }
+        catch(InvalidDataException e) when(e.Message.Contains("GR")) {}
+        CheckDatabase();
+        Log("PASS rollback after failed mid-transaction import");
+        foreach(var src in sources.Values)File.Delete(src.Path);
+        await Run("document.querySelector('#upload-btn').click()");
+        await Wait("document.querySelector('#sync-data').disabled===false && document.querySelector('#sources-modal').open && document.querySelector('#sheet-Request').value==='Sheet1'","Reload source paths");
+        await Run("document.querySelector('#sync-data').click()");
+        await Wait("document.querySelector('#sync-info').classList.contains('problem') && !document.querySelector('#source-cancel').disabled","Missing file rejected");
+        await Run("document.querySelector('#source-cancel').click()");
+        await Wait("!document.querySelector('#sources-modal').open","Close sources");
+        CheckDatabase();
         await Run("document.querySelector('#logout-btn').click()");
         await Wait("window.POGR && !document.querySelector('#auth-screen').hidden","Logout");
         await Run("document.querySelector('#view').click()");
-        await Wait("document.querySelector('#upload-btn').hidden && document.querySelector('#export-btn').hidden && document.querySelector('#manage-users').hidden && POGR.getRequestState().rows[0]?.grQty===5","Viewer loads saved file without credentials");
+        await Wait("document.querySelector('#upload-btn').hidden && document.querySelector('#export-btn').hidden && document.querySelector('#manage-users').hidden && POGR.getRequestState().rows[0]?.grQty===5","Viewer loads SQLite while all Excel files are unavailable");
     }
 }

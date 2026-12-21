@@ -14,20 +14,19 @@ function native(action,fields={}){
     window.chrome.webview.postMessage({id:key,action,...fields});
   });
 }
-async function loadAll(pick=false){
+async function loadAll(){
   if(state.loading)return;
-  const picking=pick===true;
   state.loading=true;
   const warning=id("source-warning");
   const controls=["reload-btn","upload-btn","logout-btn","manage-users"];
   for(const key of controls)id(key).disabled=true;
   updateSourceStatus();
   try{
-    const payload=await native(picking?"pick":"read");
+    const payload=await native("read");
     if(!payload)return;
     const {PO,GR,Request}=payload.sheets;
     mapFields(PO,"po");mapFields(GR,"gr");buildRequestReport([Request[0]],[]);
-    if(picking)await native("commit");
+
     activeWorkbookName=payload.name;
     for(const [kind,data] of [["po",PO],["gr",GR]]){
       acceptSource(kind,{data,updated:payload.updated,globalName:activeWorkbookName});
@@ -50,8 +49,129 @@ async function loadAll(pick=false){
     state.lastChecked=new Date();
     for(const key of controls)id(key).disabled=false;
     updateSourceStatus();
-    if(!warning.hidden)id("load-state").textContent=state.loaded?"Chưa cập nhật":"Chưa nạp Excel";
+    if(!warning.hidden)id("load-state").textContent=state.loaded?"Chưa cập nhật":"Chưa nạp .db";
     else if(state.loaded)id("load-state").textContent=activeWorkbookName+" · "+state.poUpdated;
     renderRequestDashboard();
   }
 }
+
+const sourceKinds=["PO","GR","Request"];
+const modal=id("sources-modal");
+let sourceBusy=false;
+let draftSources=null;
+let preview=null;
+function syncInfo(message,error=false){
+  id("sync-info").textContent=message;
+  id("sync-info").classList.toggle("problem",error);
+}
+function sourceControls(busy){
+  sourceBusy=busy;
+  for(const el of modal.querySelectorAll("button,select"))el.disabled=busy;
+  if(!busy)id("sync-data").disabled=!draftSources||sourceKinds.some(k=>!draftSources[k].Path||!draftSources[k].Sheet);
+}
+function invalidatePreview(){
+  preview=null;
+  id("sync-data").textContent="Kiểm tra và đối chiếu";
+  syncInfo("");
+}
+function renderSources(){
+  const list=id("sources-list");list.replaceChildren();
+  for(const kind of sourceKinds){
+    const src=draftSources[kind];
+    const row=document.createElement("div");row.className="src-row";
+    const name=document.createElement("div");
+    const title=document.createElement("b");title.className="src-name";title.textContent=kind;
+    const count=document.createElement("small");count.id="count-"+kind;
+    count.textContent=preview?fmt(preview.sheets[kind].length-1)+" dòng":src.Modified?fmt(src.Count)+" đã lưu":"";
+    name.append(title,count);
+    const file=document.createElement("div");file.className="src-file";file.id="path-"+kind;
+    file.textContent=src.Path||"Chưa chọn file";
+    const select=document.createElement("select");select.setAttribute("aria-label","Sheet "+kind);select.id="sheet-"+kind;
+    if(!src.Sheet)select.add(new Option("Chọn sheet",""));
+    for(const option of src.Options)select.add(new Option(option,option));
+    select.value=src.Sheet;
+    select.onchange=()=>{
+      src.Sheet=select.value;
+      src.Modified=0;
+      invalidatePreview();renderSources();sourceControls(false);
+    };
+    const pick=document.createElement("button");
+    pick.className="button";pick.id="pick-"+kind;pick.textContent=src.Path?"Đổi file":"Chọn file";
+    pick.setAttribute("aria-label","Chọn file "+kind);
+    pick.onclick=async()=>{
+      invalidatePreview();renderSources();sourceControls(true);syncInfo("Đang chọn file "+kind+"…");
+      try{
+        const selected=await native("pick",{kind});
+        if(selected){draftSources[kind]=selected;invalidatePreview();renderSources()}
+        else syncInfo("");
+      }catch(e){syncInfo(kind+" · "+e.message,true)}
+      finally{sourceControls(false)}
+    };
+    row.append(name,file,select,pick);list.append(row);
+  }
+}
+async function openSources(){
+  if(currentUser?.role!=="admin"||state.loading)return;
+  invalidatePreview();
+  draftSources=null;
+  id("sources-list").replaceChildren();
+  id("db-location").textContent="";
+  id("db-time").textContent="";
+  sourceControls(true);modal.showModal();
+  try{
+    const config=await native("sources");
+    draftSources=config.sources;
+    renderSources();
+    id("db-location").textContent=config.location;
+    id("db-time").textContent=state.loaded?"Đồng bộ lần cuối · "+state.poUpdated:"Chưa có bản dữ liệu đã lưu";
+  }catch(e){syncInfo(e.message,true)}
+  finally{sourceControls(false)}
+}
+function reconcile(sheets){
+  const {PO,GR,Request}=sheets;
+  const g=mapFields(GR,"gr");
+  const all=buildReport(PO,GR,false,false).rows;
+  const requests=buildRequestReport(Request,all,{poReady:true,grReady:true});
+  const mapping={
+    PO:all.map(r=>[r.po,r.item,r.material,r.description,r.poDate,r.unit,r.poQty,r.grQty,r.remain,r.status]),
+    GR:GR.slice(1).map(r=>[normalizeCode(cell(r,g.po)),itemCode(cell(r,g.item)),normalizeCode(cell(r,g.material)),
+      normalizeCode(cell(r,g.movement)),number(cell(r,g.qty)),unitCode(cell(r,g.unit)),excelDate(cell(r,g.date)),normalizeCode(cell(r,g.doc)),itemCode(cell(r,g.docItem))]),
+    Request:requests.map(r=>[r.po,r.sap,r.description,r.date,r.qty,r.unit,r.poQty,r.grQty,r.status,r.link])
+  };
+  const matched=requests.filter(r=>r.matches.length>0).length;
+  const issues=all.filter(r=>r.issues.length>0).length;
+  return {mapping,matched,issues};
+}
+modal.oncancel=event=>{event.preventDefault();if(!sourceBusy)id("source-cancel").click()};
+id("source-cancel").onclick=async()=>{
+  sourceControls(true);
+  try{await native("discard");modal.close();preview=null;draftSources=null}
+  catch(e){syncInfo(e.message,true)}
+  finally{sourceControls(false)}
+};
+id("sync-data").onclick=async()=>{
+  sourceControls(true);
+  try{
+    if(!preview){
+      syncInfo("Đang đọc ba nguồn Excel và đối chiếu…");
+      const choices=Object.fromEntries(sourceKinds.map(k=>[k,draftSources[k].Sheet]));
+      const batch=await native("stage",{choices});
+      const {mapping,matched,issues}=reconcile(batch.sheets);
+      const empty=sourceKinds.filter(k=>!mapping[k].length);
+      preview={sheets:batch.sheets,mapping};
+      renderSources();
+      const summary=fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
+      syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);
+      id("sync-data").textContent="Lưu vào .db";
+    }else{
+      syncInfo("Đang ghi dữ liệu…");
+      await native("commit",{mapping:preview.mapping});
+      preview=null;draftSources=null;
+      modal.close();
+      await loadAll();
+    }
+  }catch(e){
+    invalidatePreview();if(draftSources)renderSources();
+    syncInfo(e.message+" Dữ liệu chưa được thay đổi.",true);
+  }finally{sourceControls(false)}
+};

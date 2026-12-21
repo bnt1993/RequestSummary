@@ -9,11 +9,13 @@ function splice(first,end,replacement){
 splice('<div class="auth-screen"', '<div class="page">',read("gate.html"));
 splice('<dialog id="users-dialog"',"<script>","");
 splice("async function loadAll()", "function colName(", read("desktop.js"));
-splice('id("upload-btn").addEventListener','id("workbook-file").addEventListener','id("upload-btn").onclick=()=>loadAll(true);');
+splice('id("upload-btn").addEventListener','id("workbook-file").addEventListener','id("upload-btn").onclick=openSources;');
 html=html.replace(/^.*id\("workbook-file"\).addEventListener.*$/m,"").replace(/<input id="workbook-file"[^>]*>/,"");
 splice("async function authResponse(", 'if(typeof document.createTreeWalker',read("auth.js"));
 splice('id("setup-form").addEventListener',"window.POGR=", "");
 html=html.replace("initializeAuth();","")
+  .replace('  "Chọn Excel":"Choose Excel",','  "Nguồn dữ liệu":"Data sources",')
+  .replace('data-permission="upload">Chọn Excel','data-permission="upload">Nguồn dữ liệu')
   .replace('user.username+" · "+translateLabel','translateLabel')
   .replace('data-permission="manage">Tài khoản','data-permission="manage">Đổi mật khẩu')
   .replace('<nav class="report-tabs"', '<div id="source-warning" role="alert" hidden></div><nav class="report-tabs"')

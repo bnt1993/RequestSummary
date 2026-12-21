@@ -33,7 +33,7 @@
 <p id="auth-intro">Mở báo cáo trên máy tính này.</p>
 <div id="choices">
 <button id="view" class="choice"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65"><path d="M2 12Q12-3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3.3"/></svg><span><b>Xem báo cáo</b><small>Truy cập ngay, không cần mật khẩu</small></span><i>›</i></button>
-<button id="admin" class="choice"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M12 2l8 3v6q0 7-8 11Q4 18 4 11V5Z M8 12l3 3 5-6"/></svg><span><b>Quản trị viên</b><small>Chọn file Excel và xuất báo cáo</small></span><i>›</i></button>
+<button id="admin" class="choice"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M12 2l8 3v6q0 7-8 11Q4 18 4 11V5Z M8 12l3 3 5-6"/></svg><span><b>Quản trị viên</b><small>Đồng bộ Excel và xuất báo cáo</small></span><i>›</i></button>
 </div>
 <form id="auth" hidden>
 <div class="field"><label for="pass">Mật khẩu quản trị</label><input id="pass" type="password" autocomplete="off" required maxlength="256"></div>
@@ -52,3 +52,32 @@
 <button type="button" id="cancel-change" class="button">Hủy</button>
 <button type="submit" class="button primary">Lưu mật khẩu</button></div>
 </form></dialog>
+
+<style>
+#sources-modal{width:min(830px,95vw);padding:0;overflow:auto;color:#153745;border:0;border-radius:17px;box-shadow:0 25px 90px #0c29363b}
+#sources-modal::backdrop{background:#09233770}
+#sources-modal .source-pane{padding:25px 28px}
+#sources-modal h2{margin:0 0 7px;font-size:23px;letter-spacing:-.6px}
+#sources-modal p{font:14px/1.55 "Segoe UI",sans-serif;margin:0;color:#566d7d}
+#sources-modal .src-row{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(130px,24%) 96px;align-items:center;gap:14px;border-bottom:1px solid #e1ebec;padding:18px 0}
+#sources-modal .src-name{font-size:16px;color:#076c6a;display:block}
+#sources-modal small{font-size:12px;color:#6b8090;display:block;margin-top:5px}
+#sources-modal .src-file{font-size:13px;overflow-wrap:anywhere}
+#sources-modal select{font:14px "Segoe UI";max-width:100%;width:100%;border:1px solid #c6d9de;padding:8px;border-radius:7px;background:white;color:#204258}
+#sources-modal .db-info{background:#f1f7f6;padding:14px 16px;text-align:left;margin:22px 0 10px;border-radius:10px;overflow-wrap:anywhere}
+#sources-modal .db-info b{font-size:13px}
+#sources-modal .src-actions{display:flex;justify-content:end;gap:10px;align-items:center;margin-top:16px}
+#sources-modal .primary{background:#086d70;border-color:#086d70}
+#sources-modal button{font-size:13px}
+#sync-info{font-size:14px;line-height:1.5;color:#086d70;overflow-wrap:anywhere}
+#sync-info.problem{color:#ab3535}
+</style>
+<dialog id="sources-modal" aria-labelledby="sources-title">
+<div class="source-pane">
+<h2 id="sources-title">Nguồn dữ liệu</h2>
+<p>Chọn file Excel và sheet cho từng nguồn. Mỗi lần đồng bộ sẽ thay toàn bộ dữ liệu báo cáo đã lưu.</p>
+<div id="sources-list"></div>
+<div class="db-info"><b id="db-location"></b><small id="db-time"></small></div>
+<div id="sync-info" role="status"></div>
+<div class="src-actions"><button id="source-cancel" class="button">Đóng</button><button id="sync-data" class="button primary">Đối chiếu và lưu vào .db</button></div>
+</div></dialog>
