@@ -23,6 +23,7 @@ static class SelfTest
             ["Purchase order|Item|Material|Movement Type|Quantity|Unit|Posting Date","4800000211|10|123|101|6|EA|2026-10-11","4800000211|10|123|102|1|EA|2026-10-12"],
             ["SAP No|Requested date|Qty need to order|Status|PO No.|Unit|Description|File Name|Amount(EUR)","123|2026-10-01|8|Done|4800000211|EA|Vòng bi|Test_WK40.xlsx|40"]
         ];
+        if(only==2)sets[1]=[sets[1][0],sets[1][path.Contains("2025")?1:2]];
         string sheets="",refs="",types="";
         for(int i=1;i<=3;i++) {
             if(only!=0 && only!=i)continue;
@@ -50,9 +51,17 @@ static class SelfTest
         int n=0;
         foreach(var kind in ExcelSources.Kinds) {
             Directory.CreateDirectory(Path.Combine(root,kind));
-            Sample(FileFor(root,kind),++n);
+            n++;
+            if(kind=="PO")Sample(FileFor(root,kind),n);
+            else{
+                foreach(var name in kind=="GR"?new[]{"Material document list 2025.XLSX","Material document list 2026.xlsx"}:new[]{"Order sparepart list of ME56_5244_WK32.xlsx","Order sparepart list of ME56_5244_WK48.xlsx"})
+                    Sample(Path.Combine(root,kind,name),n);
+                File.WriteAllText(Path.Combine(root,kind,"~$locked.xlsx"),"temp");
+                Directory.CreateDirectory(Path.Combine(root,kind,"other"));
+                File.WriteAllText(Path.Combine(root,kind,"other","ignore.xlsx"),"ignore");
+            }
         }
-        Log("PASS old workbook and three separate XLSX files");
+        Log("PASS old workbook and two multi-file directories");
         var test=new LocalData(Path.Combine(root,"accounts"));
         test.SignIn("setup","test-demo-1");
         test.ChangePassword("test-demo-1","test-demo-2");
@@ -83,8 +92,10 @@ static class SelfTest
         await Run("document.querySelector('#upload-btn').click()");
         await Wait("document.querySelector('#pick-PO') && !document.querySelector('#pick-PO').disabled","Source manager");
         foreach(var kind in ExcelSources.Kinds) {
-            await Run($"document.querySelector('#pick-{kind}').click()");
-            await Wait($"document.querySelector('#sheet-{kind}').value==='Sheet1' && !document.querySelector('#pick-{kind}').disabled",kind+" single-sheet auto selection");
+            string prefix=kind=="PO"?"pick":"folder";
+            string selected=kind=="PO"?"Sheet1":ExcelSources.Auto;
+            await Run($"document.querySelector('#{prefix}-{kind}').click()");
+            await Wait($"document.querySelector('#sheet-{kind}').value==='{selected}' && !document.querySelector('#pick-{kind}').disabled",kind+" single-sheet auto selection");
         }
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelector('#sync-data').textContent==='Lưu vào .db'","Preview");
@@ -103,11 +114,12 @@ static class SelfTest
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
             db.Open();
             using var cmd=db.CreateCommand();
-            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=1 AND (SELECT COUNT(*) FROM sources)=3";
+            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=2 AND (SELECT COUNT(*) FROM sources)=3";
             if(Convert.ToInt32(cmd.ExecuteScalar())!=1)throw new Exception("SQLite snapshot mismatch");
         }
         CheckDatabase();
         Log("PASS SQLite relational tables and saved mappings");
+        await Wait("POGR.getRequestState().rows.map(x=>x.week).join(',')==='WK32,WK48'","Actual weekly filenames");
         var choices=sources.ToDictionary(pair=>pair.Key,pair=>pair.Value.Sheet);
         var staged=ExcelSources.Stage(sources,choices);
         var invalid=JsonSerializer.Deserialize<JsonElement>("""{"PO":[["1","","","","","",0,0,0,""],["2","","","","","",0,0,0,""]],"GR":[],"Request":[]}""");
@@ -115,9 +127,15 @@ static class SelfTest
         catch(InvalidDataException e) when(e.Message.Contains("GR")) {}
         CheckDatabase();
         Log("PASS rollback after failed mid-transaction import");
-        foreach(var src in sources.Values)File.Delete(src.Path);
+        var again=ExcelSources.Stage(sources,choices);
+        if(again.Sheets["GR"].Count!=3||again.Sheets["Request"].Count!=3)throw new Exception("Folder replay");
+        Log("PASS repeat scan with temporary and nested files ignored");
+        File.WriteAllText(Path.Combine(root,"GR","new.xlsx"),"bad");
+        try {ExcelSources.CheckUnchanged(again);throw new Exception("Missed new file");} catch(IOException){}
+        Log("PASS changed file list detected before commit");
+        foreach(var src in sources.Values)if(src.Files!=null)Directory.Delete(src.Path,true);else File.Delete(src.Path);
         await Run("document.querySelector('#upload-btn').click()");
-        await Wait("document.querySelector('#sync-data').disabled===false && document.querySelector('#sources-modal').open && document.querySelector('#sheet-Request').value==='Sheet1'","Reload source paths");
+        await Wait("document.querySelector('#sync-data').disabled===false && document.querySelector('#sources-modal').open && document.querySelector('#sheet-Request').value==='(Tự chọn sheet)'","Reload source paths");
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelector('#sync-info').classList.contains('problem') && !document.querySelector('#source-cancel').disabled","Missing file rejected");
         await Run("document.querySelector('#source-cancel').click()");

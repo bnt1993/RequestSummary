@@ -3,10 +3,11 @@ using ExcelDataReader;
 
 namespace RequestSummary;
 
-record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0);
+record Member(string Name,string Sheet,int Count,long Modified,long Size);
+record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null);
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
-    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets };
+    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources };
 }
 
 static class ExcelSources
@@ -38,47 +39,122 @@ static class ExcelSources
                 var src=draft[kind];
                 if (!choices.TryGetValue(kind,out var sheet) || string.IsNullOrEmpty(sheet))
                     throw new InvalidOperationException("Chưa chọn sheet.");
-                var info=new FileInfo(src.Path);
-                var modified=info.LastWriteTimeUtc.Ticks;
-                var length=info.Length;
-                using var file=Open(src.Path);
-                using var reader=ExcelReaderFactory.CreateOpenXmlReader(file);
-                var rows=new List<object?[]>();
-                var options=new List<string>();
-                string? actual=null;
-                do {
-                    options.Add(reader.Name);
-                    if (!reader.Name.Trim().Equals(sheet.Trim(),StringComparison.OrdinalIgnoreCase)) continue;
-                    if (actual!=null) throw new InvalidDataException("Tên sheet không rõ ràng.");
-                    actual=reader.Name;
-                    while (reader.Read()) {
-                        var n=reader.FieldCount;
-                        while (n>0 && reader.IsDBNull(n-1)) n--;
-                        if (n==0) continue;
-                        var cells=new object?[n];
-                        for (int i=0;i<n;i++) {
-                            cells[i]=reader.GetValue(i) switch {
-                                DateTime dt=>dt.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
-                                TimeSpan t=>t.ToString(),
-                                string s=>s.Trim(),
-                                null=>"",
-                                var value=>value
-                            };
-                        }
-                        if (cells.Any(c=>c is not string s || s.Length!=0)) rows.Add(cells);
-                    }
-                } while(reader.NextResult());
-                if (actual==null) throw new InvalidDataException("Không tìm thấy sheet “"+sheet+"”. Hãy chọn lại file.");
-                if (rows.Count==0) throw new InvalidDataException("Sheet trống.");
-                sources[kind]=new(src.Path,actual,options.ToArray(),rows.Count-1,modified,length);
-                sheets[kind]=rows;
+                if(src.Files==null) {
+                    var single=ReadOne(src,sheet);
+                    sources[kind]=single.meta;
+                    sheets[kind]=single.rows;
+                } else {
+                    var combined=Combine(src,kind,sheet);
+                    sources[kind]=combined.meta;
+                    sheets[kind]=combined.rows;
+                }
             } catch (Exception ex) { throw new InvalidDataException(kind+" · "+ex.Message,ex); }
         }
         return new(sources,sheets,DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss",CultureInfo.InvariantCulture));
     }
+    static (Source meta,List<object?[]> rows) ReadOne(Source src,string sheet)
+    {
+        var info=new FileInfo(src.Path);
+        var modified=info.LastWriteTimeUtc.Ticks;
+        var length=info.Length;
+        using var file=Open(src.Path);
+        using var reader=ExcelReaderFactory.CreateOpenXmlReader(file);
+        var rows=new List<object?[]>();
+        var options=new List<string>();
+        string? actual=null;
+        do {
+            options.Add(reader.Name);
+            if (!reader.Name.Trim().Equals(sheet.Trim(),StringComparison.OrdinalIgnoreCase)) continue;
+            if (actual!=null) throw new InvalidDataException("Tên sheet không rõ ràng.");
+            actual=reader.Name;
+            while (reader.Read()) {
+                var n=reader.FieldCount;
+                while (n>0 && reader.IsDBNull(n-1)) n--;
+                if (n==0) continue;
+                var cells=new object?[n];
+                for (int i=0;i<n;i++) {
+                    cells[i]=reader.GetValue(i) switch {
+                DateTime dt=>dt.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),
+                TimeSpan t=>t.ToString(),
+                string s=>s.Trim(),
+                null=>"",
+                var value=>value
+                    };
+                }
+                if (cells.Any(c=>c is not string s || s.Length!=0)) rows.Add(cells);
+            }
+        } while(reader.NextResult());
+        if (actual==null) throw new InvalidDataException("Không tìm thấy sheet “"+sheet+"”. Hãy chọn lại file.");
+        if (rows.Count==0) throw new InvalidDataException("Sheet trống.");
+        return (new Source(src.Path,actual,options.ToArray(),rows.Count-1,modified,length),rows);
+    }
+    static string[] FilesIn(string path)
+    {
+        var files=Directory.EnumerateFiles(path).Where(p=>
+            Path.GetExtension(p).Equals(".xlsx",StringComparison.OrdinalIgnoreCase)
+            && !Path.GetFileName(p).StartsWith("~$")).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
+        if(files.Length==0)throw new InvalidDataException("Thư mục không có file .xlsx.");
+        return files;
+    }
+    public const string Auto="(Tự chọn sheet)";
+    public static Source InspectFolder(string path,string kind)
+    {
+        var paths=FilesIn(path);
+        var template=Inspect(paths[0],kind);
+        return new(path,Auto,[Auto,..template.Options],Files:paths.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray());
+    }
+    static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
+    static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice)
+    {
+        var files=new List<Member>();
+        var merged=new List<object?[]>();
+        string[]? template=null;
+        int fileIndex=-1;
+        foreach(var path in FilesIn(src.Path)){
+            try {
+                var current=Inspect(path,kind);
+                var sheet=choice==Auto?current.Sheet:choice;
+                if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
+                var (meta,rows)=ReadOne(current,sheet);
+                var names=rows[0].Select(Key).ToArray();
+                var keys=names.Select((k,i)=>k+"#"+names.Take(i).Count(x=>x==k)).ToArray();
+                if(template==null){
+                    template=keys;
+                    fileIndex=Array.IndexOf(names,kind=="Request"?"filename":"sourcefile");
+                    var header=rows[0];
+                    if(fileIndex<0){fileIndex=header.Length;header=[..header,kind=="Request"?"File Name":"Source File"];}
+                    merged.Add(header);
+                }
+                var order=template.Select(k=>Array.IndexOf(keys,k)).ToArray();
+                if(order.Contains(-1)||keys.Length!=template.Length)
+                    throw new InvalidDataException("Các cột khác file "+files[0].Name+". Kiểm tra dòng tiêu đề.");
+                var filename=Path.GetFileName(path);
+                for(int n=1;n<rows.Count;n++){
+                    var row=rows[n];
+                    var output=new object?[merged[0].Length];
+                    for(int j=0;j<order.Length;j++)output[j]=order[j]<row.Length?row[order[j]]:"";
+                    output[fileIndex]=filename;
+                    merged.Add(output);
+                }
+                files.Add(new(filename,meta.Sheet,rows.Count-1,meta.Modified,meta.Size));
+            }catch(Exception ex){throw new InvalidDataException(Path.GetFileName(path)+" · "+ex.Message,ex);}
+        }
+        return (src with {Sheet=choice,Files=files.ToArray(),Count=merged.Count-1,Modified=files.Max(x=>x.Modified)},merged);
+    }
     public static void CheckUnchanged(ImportBatch batch)
     {
         foreach (var (kind,src) in batch.Sources) {
+            if(src.Files!=null){
+                var paths=FilesIn(src.Path);
+                if(paths.Length!=src.Files.Length)throw new IOException(kind+" · Danh sách file đã thay đổi.");
+                for(int i=0;i<paths.Length;i++){
+                    var file=new FileInfo(paths[i]);
+                    var old=src.Files[i];
+                    if(file.Name!=old.Name || file.Length!=old.Size || file.LastWriteTimeUtc.Ticks!=old.Modified)
+                        throw new IOException(kind+" · "+file.Name+" đã thay đổi. Vui lòng kiểm tra lại.");
+                }
+                continue;
+            }
             var info=new FileInfo(src.Path);
             if (!info.Exists || info.LastWriteTimeUtc.Ticks!=src.Modified || info.Length!=src.Size)
                 throw new IOException(kind+" · File vừa thay đổi hoặc không còn truy cập được. Hãy đồng bộ lại.");

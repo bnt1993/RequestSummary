@@ -86,6 +86,18 @@ function renderSources(){
     name.append(title,count);
     const file=document.createElement("div");file.className="src-file";file.id="path-"+kind;
     file.textContent=src.Path||"Chưa chọn file";
+    const members=preview?.sources[kind].Files||src.Files;
+    if(members){
+      const details=document.createElement("details"),summary=document.createElement("summary");
+      summary.textContent=members.length+" file Excel";
+      details.append(summary);
+      for(const item of members){
+        const line=document.createElement("small");
+        line.textContent=item.Name+(item.Sheet?" · "+item.Sheet+" · "+fmt(item.Count)+" dòng":"");
+        details.append(line);
+      }
+      file.append(details);
+    }
     const select=document.createElement("select");select.setAttribute("aria-label","Sheet "+kind);select.id="sheet-"+kind;
     if(!src.Sheet)select.add(new Option("Chọn sheet",""));
     for(const option of src.Options)select.add(new Option(option,option));
@@ -96,18 +108,25 @@ function renderSources(){
       invalidatePreview();renderSources();sourceControls(false);
     };
     const pick=document.createElement("button");
-    pick.className="button";pick.id="pick-"+kind;pick.textContent=src.Path?"Đổi file":"Chọn file";
+    pick.className="button";pick.id="pick-"+kind;pick.textContent=src.Path&&!src.Files?"Đổi file":"Chọn file";
     pick.setAttribute("aria-label","Chọn file "+kind);
-    pick.onclick=async()=>{
+    const choose=async action=>{
       invalidatePreview();renderSources();sourceControls(true);syncInfo("Đang chọn file "+kind+"…");
       try{
-        const selected=await native("pick",{kind});
+        const selected=await native(action,{kind});
         if(selected){draftSources[kind]=selected;invalidatePreview();renderSources()}
         else syncInfo("");
       }catch(e){syncInfo(kind+" · "+e.message,true)}
       finally{sourceControls(false)}
     };
-    row.append(name,file,select,pick);list.append(row);
+    pick.onclick=()=>choose("pick");
+    const actions=document.createElement("div");actions.className="source-pickers";
+    if(kind!=="PO"){
+      const folder=document.createElement("button");folder.className="button";
+      folder.id="folder-"+kind;folder.textContent=src.Files?"Đổi thư mục":"Chọn thư mục";
+      folder.onclick=()=>choose("folder");actions.append(folder);
+    }
+    actions.append(pick);row.append(name,file,select,actions);list.append(row);
   }
 }
 async function openSources(){
@@ -158,7 +177,7 @@ id("sync-data").onclick=async()=>{
       const batch=await native("stage",{choices});
       const {mapping,matched,issues}=reconcile(batch.sheets);
       const empty=sourceKinds.filter(k=>!mapping[k].length);
-      preview={sheets:batch.sheets,mapping};
+      preview={sheets:batch.sheets,sources:batch.sources,mapping};
       renderSources();
       const summary=fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
       syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);

@@ -59,7 +59,12 @@
 #sources-modal .source-pane{padding:25px 28px}
 #sources-modal h2{margin:0 0 7px;font-size:23px;letter-spacing:-.6px}
 #sources-modal p{font:14px/1.55 "Segoe UI",sans-serif;margin:0;color:#566d7d}
-#sources-modal .src-row{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(130px,24%) 96px;align-items:center;gap:14px;border-bottom:1px solid #e1ebec;padding:18px 0}
+#sources-modal .src-row{display:grid;grid-template-columns:90px minmax(0,1fr) minmax(130px,24%) 132px;align-items:center;gap:14px;border-bottom:1px solid #e1ebec;padding:18px 0}
+#sources-modal .source-pickers{display:grid;gap:6px}
+#sources-modal .source-pickers button{padding:7px;min-height:34px}
+#sources-modal .source-pickers button[id^="folder-"]{background:#e5f4f2;color:#086d70;border-color:#abd2cf}
+#sources-modal details{max-height:130px;overflow:auto;margin-top:6px}
+#sources-modal summary{cursor:pointer;font-weight:600;color:#086d70}
 #sources-modal .src-name{font-size:16px;color:#076c6a;display:block}
 #sources-modal small{font-size:12px;color:#6b8090;display:block;margin-top:5px}
 #sources-modal .src-file{font-size:13px;overflow-wrap:anywhere}
@@ -75,7 +80,7 @@
 <dialog id="sources-modal" aria-labelledby="sources-title">
 <div class="source-pane">
 <h2 id="sources-title">Nguồn dữ liệu</h2>
-<p>Chọn file Excel và sheet cho từng nguồn. Mỗi lần đồng bộ sẽ thay toàn bộ dữ liệu báo cáo đã lưu.</p>
+<p>PO dùng một file. GR và Request có thể chọn thư mục chứa các file .xlsx cùng cấu trúc. Không quét thư mục con. Mỗi lần đồng bộ sẽ thay toàn bộ dữ liệu báo cáo đã lưu.</p>
 <div id="sources-list"></div>
 <div class="db-info"><b id="db-location"></b><small id="db-time"></small></div>
 <div id="sync-info" role="status"></div>

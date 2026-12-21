@@ -132,12 +132,24 @@ sealed class MainWindow : Form
                     draft = await Task.Run(store.Sources);
                     result = new { sources=draft, location=store.Location };
                     break;
+                case "folder":
                 case "pick":
                     data.RequireAdmin();
                     var kind = Value("kind");
                     if(draft==null || !ExcelSources.Kinds.Contains(kind))throw new InvalidOperationException("Chưa chọn nguồn.");
                     candidate = null;
                     string path;
+                    if(action=="folder"){
+                        if(kind=="PO")throw new InvalidOperationException("PO cần một file.");
+                        if(test)path=Path.Combine(workspace,kind);
+                        else{
+                            using var folder=new FolderBrowserDialog { Description="Chọn thư mục "+kind,UseDescriptionForTitle=true,ShowNewFolderButton=false };
+                            if(folder.ShowDialog(this)!=DialogResult.OK){result=false;break;}
+                            path=folder.SelectedPath;
+                        }
+                        result=draft[kind]=await Task.Run(()=>ExcelSources.InspectFolder(path,kind));
+                        break;
+                    }
                     if (test) path = SelfTest.FileFor(workspace,kind);
                     else {
                         using var picker = new OpenFileDialog { Filter="Excel (*.xlsx)|*.xlsx", Title="Chọn file cho "+kind };
