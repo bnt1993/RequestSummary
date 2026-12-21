@@ -170,7 +170,7 @@ sealed class MainWindow : Form
                     data.RequireAdmin();
                     var batch=candidate ?? throw new InvalidOperationException("Chưa có dữ liệu đối chiếu.");
                     candidate = null;
-                    await Task.Run(()=>store.Save(batch,msg.GetProperty("mapping")));
+                    await Task.Run(()=>AutoPO.Commit(batch,store,msg.GetProperty("mapping")));
                     draft=null;
                     break;
                 case "discard":

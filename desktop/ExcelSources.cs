@@ -7,7 +7,8 @@ record Member(string Name,string Sheet,int Count,long Modified,long Size);
 record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null);
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
-    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources };
+    public List<EditPlan> Plans { get; }=new();
+    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous}) };
 }
 
 static class ExcelSources
@@ -31,6 +32,7 @@ static class ExcelSources
     }
     public static ImportBatch Stage(Dictionary<string,Source> draft, Dictionary<string,string> choices)
     {
+        var plans=new List<EditPlan>();
         var sources=new Dictionary<string,Source>();
         var sheets=new Dictionary<string,List<object?[]>>();
         foreach (var kind in Kinds)
@@ -40,20 +42,23 @@ static class ExcelSources
                 if (!choices.TryGetValue(kind,out var sheet) || string.IsNullOrEmpty(sheet))
                     throw new InvalidOperationException("Chưa chọn sheet.");
                 if(src.Files==null) {
-                    var single=ReadOne(src,sheet);
+                    var single=ReadOne(src,sheet,kind=="Request"?plans:null);
                     if(kind=="Request")PrepareRequest(single.rows,Path.GetFileName(src.Path));
                     sources[kind]=single.meta;
                     sheets[kind]=single.rows;
                 } else {
-                    var combined=Combine(src,kind,sheet);
+                    var combined=Combine(src,kind,sheet,plans);
                     sources[kind]=combined.meta;
                     sheets[kind]=combined.rows;
                 }
             } catch (Exception ex) { throw new InvalidDataException(kind+" · "+ex.Message,ex); }
         }
-        return new(sources,sheets,DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss",CultureInfo.InvariantCulture));
+        var batch=new ImportBatch(sources,sheets,DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss",CultureInfo.InvariantCulture));
+        batch.Plans.AddRange(plans);
+        AutoPO.Match(batch);
+        return batch;
     }
-    static (Source meta,List<object?[]> rows) ReadOne(Source src,string sheet)
+    static (Source meta,List<object?[]> rows) ReadOne(Source src,string sheet,List<EditPlan>? plans=null)
     {
         var info=new FileInfo(src.Path);
         var modified=info.LastWriteTimeUtc.Ticks;
@@ -62,13 +67,16 @@ static class ExcelSources
         using var reader=ExcelReaderFactory.CreateOpenXmlReader(file);
         var rows=new List<object?[]>();
         var options=new List<string>();
+        var positions=new List<int>();
         string? actual=null;
         do {
             options.Add(reader.Name);
             if (!reader.Name.Trim().Equals(sheet.Trim(),StringComparison.OrdinalIgnoreCase)) continue;
             if (actual!=null) throw new InvalidDataException("Tên sheet không rõ ràng.");
             actual=reader.Name;
+            int physical=0;
             while (reader.Read()) {
+                physical++;
                 var n=reader.FieldCount;
                 while (n>0 && reader.IsDBNull(n-1)) n--;
                 if (n==0) continue;
@@ -82,11 +90,16 @@ static class ExcelSources
                 var value=>value
                     };
                 }
-                if (cells.Any(c=>c is not string s || s.Length!=0)) rows.Add(cells);
+                if (cells.Any(c=>c is not string s || s.Length!=0)){rows.Add(cells);positions.Add(physical);}
             }
         } while(reader.NextResult());
         if (actual==null) throw new InvalidDataException("Không tìm thấy sheet “"+sheet+"”. Hãy chọn lại file.");
         if (rows.Count==0) throw new InvalidDataException("Sheet trống.");
+        if(plans!=null){
+            var cols=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPO(x.h)).ToArray();
+            if(cols.Length>1)throw new InvalidDataException("Có nhiều cột PO. Hãy giữ một cột duy nhất.");
+            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i));
+        }
         return (new Source(src.Path,actual,options.ToArray(),rows.Count-1,modified,length),rows);
     }
     static string[] FilesIn(string path)
@@ -109,7 +122,7 @@ static class ExcelSources
         var headers=rows[0].ToList();
         for(int i=0;i<headers.Count;i++){
             if(i>0&&Key(headers[i-1])=="totalamount" && headers[i] is double)headers[i]="Summary value";
-            if(Key(headers[i]) is "pono" or "po" or "purchaseorder" or "ponumber" or "purchasingdocument" or "purdoc")
+            if(IsPO(headers[i]))
                 headers[i]="PO No.";
         }
         foreach(string name in new[]{"PO No.","Status","File Name"}){
@@ -124,8 +137,9 @@ static class ExcelSources
             rows[i]=row;
         }
     }
-    static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
-    static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice)
+    public static bool IsPO(object? v)=>Key(v) is "pono" or "po" or "purchaseorder" or "ponumber" or "purchasingdocument" or "purdoc";
+    public static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
+    static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice,List<EditPlan> plans)
     {
         var files=new List<Member>();
         var merged=new List<object?[]>();
@@ -136,7 +150,7 @@ static class ExcelSources
                 var current=Inspect(path,kind);
                 var sheet=choice==Auto?current.Sheet:choice;
                 if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
-                var (meta,rows)=ReadOne(current,sheet);
+                var (meta,rows)=ReadOne(current,sheet,kind=="Request"?plans:null);
                 if(kind=="Request")PrepareRequest(rows,Path.GetFileName(path));
                 var names=rows[0].Select(Key).ToArray();
                 var keys=names.Select((k,i)=>k+"#"+names.Take(i).Count(x=>x==k)).ToArray();

@@ -1,4 +1,4 @@
-REQUEST SUMMARY 1.3  |  WINDOWS x64
+REQUEST SUMMARY 1.4  |  WINDOWS x64
 
 CÀI ĐẶT VÀ NÂNG CẤP
 Giải nén, mở RequestSummary.exe ở thư mục có quyền ghi. Máy cần Microsoft Edge WebView2 Runtime. Ứng dụng không cần máy chủ hoặc cài Excel.
@@ -26,7 +26,8 @@ PO       Pur. Doc. | Item | Material | PO Quantity
 GR       Purchase order | Item | Material | Movement Type | Quantity
 Request  SAP No | Requested date | Qty need to order
 Để đối chiếu đơn vị, giữ cả OUn trong PO, Unit of Entry trong GR và Unit trong Request.
-Request có thể thiếu Status và PO No. Bổ sung PO No. trên từng dòng để ghép đúng đơn. Dòng thiếu số PO vẫn lưu, không suy đoán theo SAP.
+Request có thể thiếu Status và PO No. Bổ sung PO No. trên từng dòng để ghép đúng đơn. Nếu thiếu PO, app chọn số PO duy nhất có mã SAP trùng và ngày đặt gần nhất sau ngày yêu cầu. Bỏ qua ngày trùng ngày yêu cầu, ngày trước đó và trường hợp nhiều số PO cùng ngày gần nhất. Có thể nhiều yêu cầu cùng khớp một đơn. Kiểm tra kết quả trước khi lưu.
+Nhấn Ghi PO vào Excel và lưu .db để tự thêm cột PO No. và điền ô trống. Đóng file Request trước khi lưu. Bản gốc được giữ tại RequestSummary-Backups bên cạnh từng file. Giữ nguyên mọi PO đã có.
 Đối chiếu PO với GR theo mã SAP và số PO. Nếu cặp này xuất hiện nhiều lần, dùng Item để tách số lượng. Nếu chưa xác định được Item thì báo cần kiểm tra. Đối chiếu Request theo số PO và mã SAP. Không tự ghép khi thiếu PO. Tab PO/GR chỉ hiển thị PO bắt đầu bằng 48, còn Request dùng toàn bộ PO.
 Bảng PO, GR, Request lưu các dòng gốc trong raw_json và các cột đã chuẩn hóa. Bảng sources chứa tiêu đề, cấu hình nguồn và thời gian đồng bộ. Các cột tổng hợp mặc định tính GR loại 101, trừ loại 102. Bật 105/106 chỉ thay đổi báo cáo đang xem. Không chỉnh sửa file Excel nguồn.
 

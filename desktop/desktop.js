@@ -70,6 +70,7 @@ function sourceControls(busy){
   if(!busy)id("sync-data").disabled=!draftSources||sourceKinds.some(k=>!draftSources[k].Path||!draftSources[k].Sheet);
 }
 function invalidatePreview(){
+  id("po-preview").replaceChildren();
   preview=null;
   id("sync-data").textContent="Kiểm tra và đối chiếu";
   syncInfo("");
@@ -180,9 +181,29 @@ id("sync-data").onclick=async()=>{
       preview={sheets:batch.sheets,sources:batch.sources,mapping};
       renderSources();
       const missing=mapping.Request.filter(r=>!r[0]).length;
-      const summary=(missing?fmt(missing)+" dòng chưa có PO, không tự ghép theo SAP. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
+      const panel=id("po-preview");
+      let writing=false;
+      for(const c of batch.changes){
+        if(!c.add&&!c.rows.length&&!c.ambiguous)continue;
+        const box=document.createElement("details"),label=document.createElement("summary");
+        label.textContent=c.file+" · "+(c.add?"Thêm cột PO No. · ":"")+c.rows.length+" PO tự điền · "+c.ambiguous+" dòng trùng ngày cần kiểm tra";
+        label.style.cursor="pointer";box.append(label);
+        for(const r of c.rows){
+          const line=document.createElement("div");
+          line.textContent="Dòng "+r.Row+" · SAP "+r.Sap+" ("+r.Requested+") → PO "+r.Po+" ("+r.Ordered+")";
+          box.append(line);
+        }
+        panel.append(box);
+        if(c.add||c.rows.length)writing=true;
+      }
+      if(writing){
+        const note=document.createElement("strong");
+        note.textContent="Khi lưu, ứng dụng sẽ sửa file Request gốc và giữ bản cũ trong RequestSummary-Backups. Đóng file Excel trước khi lưu.";
+        panel.append(note);
+      }
+      const summary=(missing?fmt(missing)+" dòng chưa xác định được PO. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
       syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);
-      id("sync-data").textContent="Lưu vào .db";
+      id("sync-data").textContent=writing?"Ghi PO vào Excel và lưu .db":"Lưu vào .db";
     }else{
       syncInfo("Đang ghi dữ liệu…");
       await native("commit",{mapping:preview.mapping});
@@ -192,6 +213,6 @@ id("sync-data").onclick=async()=>{
     }
   }catch(e){
     invalidatePreview();if(draftSources)renderSources();
-    syncInfo(e.message+" Dữ liệu chưa được thay đổi.",true);
+    syncInfo(e.message,true);
   }finally{sourceControls(false)}
 };
