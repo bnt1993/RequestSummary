@@ -36,3 +36,27 @@ jobs:
           name: RequestSummary-Windows-x64
           path: package/
           if-no-files-found: error
+  release:
+    needs: windows
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && github.event.before == '3caaa23537d2496a883cf8ecbebaa4d3200d3967'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: RequestSummary-Windows-x64
+          path: package
+      - name: Publish tested Windows executable and instructions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd package
+          test -s RequestSummary.exe
+          test -s HUONG-DAN.txt
+          sha256sum RequestSummary.exe > SHA256SUMS.txt
+          gh release create v1.4.0 RequestSummary.exe HUONG-DAN.txt SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Request Summary v1.4.0 · Windows x64" \
+            --notes "Tải RequestSummary.exe để chạy trên Windows 64-bit có WebView2. Khi nâng cấp, giữ thư mục Data. Bản này hỗ trợ tổng hợp Excel vào SQLite, đối chiếu SAP + PO và điền PO vào file Request sau khi Admin xác nhận. Xem HUONG-DAN.txt để thiết lập."
