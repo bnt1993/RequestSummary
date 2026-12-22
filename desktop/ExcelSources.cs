@@ -8,7 +8,7 @@ record Source(string Path, string Sheet, string[] Options, int Count = 0, long M
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
     public List<EditPlan> Plans { get; }=new();
-    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous}) };
+    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous,pr=x.PrChanges,conflicts=x.Conflicts}) };
 }
 
 static class ExcelSources
@@ -98,7 +98,9 @@ static class ExcelSources
         if(plans!=null){
             var cols=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPO(x.h)).ToArray();
             if(cols.Length>1)throw new InvalidDataException("Có nhiều cột PO. Hãy giữ một cột duy nhất.");
-            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i));
+            var prs=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPR(x.h)).ToArray();
+            if(prs.Length>1)throw new InvalidDataException("Có nhiều cột PR.");
+            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i,prs.Length==0?-1:prs[0].i));
         }
         return (new Source(src.Path,actual,options.ToArray(),rows.Count-1,modified,length),rows);
     }
@@ -131,10 +133,11 @@ static class ExcelSources
         var headers=rows[0].ToList();
         for(int i=0;i<headers.Count;i++){
             if(i>0&&Key(headers[i-1])=="totalamount" && headers[i] is double)headers[i]="Summary value";
+            if(IsPR(headers[i]))headers[i]="PR No.";
             if(IsPO(headers[i]))
                 headers[i]="PO No.";
         }
-        foreach(string name in new[]{"PO No.","Status","File Name"}){
+        foreach(string name in new[]{"PO No.","PR No.","Status","File Name"}){
             if(!headers.Any(x=>Key(x)==Key(name)))headers.Add(name);
         }
         int file=headers.FindIndex(x=>Key(x)=="filename");
@@ -146,6 +149,7 @@ static class ExcelSources
             rows[i]=row;
         }
     }
+    public static bool IsPR(object? v)=>Key(v) is "pr" or "prno" or "prnumber" or "purchaserequisition" or "purchaserequisitionnumber" or "purchreq" or "banfn" or "mapr" or "sopr";
     public static bool IsPO(object? v)=>Key(v) is "pono" or "po" or "purchaseorder" or "ponumber" or "purchasingdocument" or "purdoc";
     public static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
     static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice,List<EditPlan> plans)
@@ -161,6 +165,12 @@ static class ExcelSources
                 if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
                 var (meta,rows)=ReadOne(current,sheet,kind=="Request"?plans:null);
                 if(kind=="Request")PrepareRequest(rows,Path.GetFileName(path));
+                if(kind=="PO"){
+                    var head=rows[0];
+                    var col=Array.FindIndex(head,IsPR);
+                    if(col<0)rows[0]=[..head,"PR No."];
+                    else head[col]="PR No.";
+                }
                 var names=rows[0].Select(Key).ToArray();
                 var keys=names.Select((k,i)=>k+"#"+names.Take(i).Count(x=>x==k)).ToArray();
                 if(template==null){

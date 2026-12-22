@@ -19,12 +19,13 @@ static class SelfTest
         const string pack="http://schemas.openxmlformats.org/package/2006/relationships";
         string[] names=["PO","GR","Request"];
         string[][] sets=[
-            ["Pur. Doc.|Item|Material|PO Quantity|OUn|Doc. Date|Short Text","4800000211|10|123|8|EA|2026-10-10|Vòng bi","4500000211|10|123|2|EA|2026-11-11|Vòng bi"],
+            ["Pur. Doc.|Item|Material|PO Quantity|OUn|Doc. Date|Short Text|Purchase Requisition","4800000211|10|123|8|EA|2026-10-10|Vòng bi|001235","4500000211|10|123|2|EA|2026-11-11|Vòng bi"],
             ["Purchase order|Item|Material|Movement Type|Quantity|Unit|Posting Date","4800000211|10|123|101|6|EA|2026-10-11","4800000211|10|123|102|1|EA|2026-10-12"],
             ["SAP No|Requested date|Qty need to order|Status|PO No.|Unit|Description|File Name|Amount(EUR)","123|2026-10-01|8|Done|4800000211|EA|Vòng bi|Test_WK40.xlsx|40"]
         ];
         if(only==3&&path.Contains("WK32"))sets[2]=[sets[2][0].Replace("|PO No.",""),sets[2][1].Replace("|4800000211","")];
         if(only==2)sets[1]=[sets[1][0],sets[1][path.Contains("2025")?1:2]];
+        if(only==3&&path.Contains("WK48"))sets[2][1]=sets[2][1].Replace("4800000211","4500000211");
         string sheets="",refs="",types="";
         for(int i=1;i<=3;i++) {
             if(only!=0 && only!=i)continue;
@@ -119,7 +120,7 @@ static class SelfTest
         await Run("document.querySelector('#append-Request').click()");
         await Wait("document.querySelectorAll('#path-Request .remove-source').length===2 && !document.querySelector('#sync-data').disabled","Append and ignore repeated paths");
         await Run("document.querySelector('#sync-data').click()");
-        await Wait("document.querySelector('#sync-data').textContent==='Ghi PO vào Excel và lưu .db'","Preview");
+        await Wait("document.querySelector('#sync-data').textContent==='Ghi PR/PO vào Excel và lưu .db'","Preview");
         var dbPath=Path.Combine(root,"RequestSummary.db");
         if(File.Exists(dbPath)) throw new Exception("Wrote without confirmation");
         await Run("document.querySelector('#sync-data').click()");
@@ -137,7 +138,7 @@ static class SelfTest
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
             db.Open();
             using var cmd=db.CreateCommand();
-            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=2 AND (SELECT COUNT(*) FROM sources)=3";
+            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=1 AND (SELECT COUNT(*) FROM sources)=3";
             if(Convert.ToInt32(cmd.ExecuteScalar())!=1)throw new Exception("SQLite snapshot mismatch");
         }
         CheckDatabase();
@@ -155,6 +156,7 @@ static class SelfTest
         var staged=ExcelSources.Stage(sources,choices);
         if(staged.Plans.Any(p=>p.Add||p.Changes.Count!=0)||Directory.GetFiles(Path.Combine(root,"Request","RequestSummary-Backups"),"*.xlsx",SearchOption.AllDirectories).Length!=1)throw new Exception("Unexpected PO changes on second scan");
         Log("PASS nearest subsequent PO written into missing column, backup and idempotent rescan");
+        await Wait("POGR.getRequestState().rows[0].pr==='001235'","PR written and reloaded with leading zeros");
         var probe=new ImportBatch(new(),new(){
             ["PO"]=[["Material","Purchase Order","Document Date"],["A","same","2026-01-01"],["A","near","2026-01-02"],["A","far","2026-02-01"],["B","X","2026-01-02"],["B","Y","2026-01-02"]],
             ["Request"]=[["SAP No","Requested date","PO No."],["A","2026-01-01",""],["B","2026-01-01",""],["A","2026-01-01","manual"]]
@@ -163,6 +165,14 @@ static class SelfTest
         AutoPO.Match(probe);
         if(probe.Plans[0].Changes.Single().Po!="near"||probe.Plans[0].Ambiguous!=1||!Equals(probe.Sheets["Request"][3][2],"manual"))throw new Exception("Date selection");
         Log("PASS same-day exclusion, tied dates and manual PO preservation");
+        var byPr=new ImportBatch(new(),new(){
+            ["PO"]=[["Material","Purchase Order","Document Date","Purchase Requisition"],["A","wrong","2026-01-02","1"],["A","right","2026-01-04","2"]],
+            ["Request"]=[["SAP No","Requested date","PO No.","PR No."],["A","2026-01-01","","2"],["A","2026-01-01","","2"],["A","2026-01-01","","3"]]
+        },"");
+        byPr.Plans.Add(new EditPlan("","",[1,2,3,4],2));
+        AutoPO.Match(byPr);
+        if(byPr.Plans.Single().Changes.Single().Po!="right")throw new Exception("PR priority");
+        Log("PASS PR priority, no mismatched fallback and no duplicate assignment");
         var invalid=JsonSerializer.Deserialize<JsonElement>("""{"PO":[["1","","","","","",0,0,0,""],["2","","","","","",0,0,0,""]],"GR":[],"Request":[]}""");
         try { store.Save(staged,invalid); throw new Exception("Accepted incomplete GR"); }
         catch(InvalidDataException e) when(e.Message.Contains("GR")) {}
