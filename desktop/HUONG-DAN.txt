@@ -1,9 +1,10 @@
-REQUEST SUMMARY 1.7  |  WINDOWS x64
+REQUEST SUMMARY 1.7.1  |  WINDOWS x64
 
 MÃ PR
-Admin có thể chọn thêm ME56.txt (xuất dạng danh sách như file mẫu). App đọc Requisn, bỏ qua Item và Last PO. Yêu cầu khớp SAP, số lượng và đơn vị. Chọn Release Date gần nhất từ ngày Request trở đi, ưu tiên yêu cầu cũ trước. Nếu lệch lô tối thiểu, hãy sửa Request và kiểm tra lại. Khi có nhiều kết quả cùng ngày hoặc SAP + PR đã được dùng, xem cảnh báo trước khi ghi. Lịch sử cặp đã dùng được giữ trong .db kể cả khi bỏ file tuần cũ. Nếu thiếu PR phù hợp, app không đoán PO theo ngày khi bật ME56. Chọn Bỏ chọn để trở về chế độ Excel.
+Admin có thể chọn thêm ME56.txt (xuất dạng danh sách như file mẫu). App đọc Requisn, bỏ qua Item và Last PO. Nếu có duy nhất một PR khả dụng cho SAP, app điền PR kể cả khi ngày hoặc số lượng lệch. Dòng vàng cần kiểm tra SL hoặc ĐVT. Dòng đỏ thiếu SAP, PR không khớp hoặc có xung đột. Cột RS PR Review do app cập nhật, hãy ghi chú cá nhân trong Note. Lịch sử cặp đã dùng được giữ trong .db kể cả khi bỏ file tuần cũ. Nếu thiếu PR phù hợp, app không đoán PO theo ngày khi bật ME56. Chọn Bỏ chọn để trở về chế độ Excel.
+Nếu ME56 thiếu vật tư, dùng cột Purch. Req. của PO. SAP + PO đã biết cho phép tra PR, SAP + PR cho phép tra PO. Khi thiếu cả hai, chỉ tự điền nếu còn duy nhất một cặp cho SAP và đúng số lượng, đơn vị. Nếu lệch, kiểm tra đề xuất màu vàng, nhập PO đúng vào Request rồi đồng bộ lại. Ngày không dùng để loại cặp có PR.
  
-Bổ sung Purchase Requisition (PR No., PR hoặc BANFN) trong file PO và/hoặc Request. Khi Request có PR, chỉ tự ghép PO cùng SAP, PR và ngày đặt sau ngày yêu cầu. Nếu PO thiếu PR, không tự đoán. Khi cặp SAP + PO chỉ có một PR, app có thể ghi PR vào Request sau khi Admin xác nhận. App giữ nguyên PR/PO đã nhập. Chống dùng lại SAP + PO trong các file Request đang chọn. Chưa đối chiếu PR Item hoặc nạp riêng danh sách PR.
+Bổ sung Purchase Requisition (PR No., PR hoặc BANFN) trong file PO và/hoặc Request. Khi Request có PR, chỉ tự ghép PO cùng SAP + PR, không xét ngày. Nếu PO thiếu PR, không tự đoán. Khi cặp SAP + PO chỉ có một PR, app có thể ghi PR vào Request sau khi Admin xác nhận. App giữ nguyên PR/PO đã nhập. Chống dùng lại SAP + PO trong các file Request đang chọn. Chưa đối chiếu PR Item hoặc nạp riêng danh sách PR.
 
 CÀI ĐẶT VÀ NÂNG CẤP
 Giải nén, mở RequestSummary.exe ở thư mục có quyền ghi. Máy cần Microsoft Edge WebView2 Runtime. Ứng dụng không cần máy chủ hoặc cài Excel.
@@ -35,7 +36,7 @@ PO       Pur. Doc. | Item | Material | PO Quantity
 GR       Purchase order | Item | Material | Movement Type | Quantity
 Request  SAP No | Requested date | Qty need to order
 Để đối chiếu đơn vị, giữ cả OUn trong PO, Unit of Entry trong GR và Unit trong Request.
-Request có thể thiếu Status và PO No. Bổ sung PO No. trên từng dòng để ghép đúng đơn. Nếu thiếu PO, app chọn số PO duy nhất có mã SAP trùng và ngày đặt gần nhất sau ngày yêu cầu. Bỏ qua ngày trùng ngày yêu cầu, ngày trước đó và trường hợp nhiều số PO cùng ngày gần nhất. Có thể nhiều yêu cầu cùng khớp một đơn. Kiểm tra kết quả trước khi lưu.
+Request có thể thiếu Status và PO No. Bổ sung PO No. trên từng dòng để ghép đúng đơn. Nếu thiếu cả PO và PR và không chọn ME56, app chọn số PO duy nhất có mã SAP trùng và ngày đặt gần nhất sau ngày yêu cầu. Bỏ qua ngày trùng ngày yêu cầu, ngày trước đó và trường hợp nhiều số PO cùng ngày gần nhất. Có thể nhiều yêu cầu cùng khớp một đơn. Kiểm tra kết quả trước khi lưu.
 Nhấn Ghi PR/PO vào Excel và lưu .db để tự thêm cột PO No. và điền ô trống. Đóng file Request trước khi lưu. Bản gốc được giữ tại RequestSummary-Backups bên cạnh từng file. Giữ nguyên mọi PO đã có.
 Đối chiếu PO với GR theo mã SAP và số PO. Nếu cặp này xuất hiện nhiều lần, dùng Item để tách số lượng. Nếu chưa xác định được Item thì báo cần kiểm tra. Đối chiếu Request theo số PO và mã SAP. Không tự ghép khi thiếu PO. Tab PO/GR chỉ hiển thị PO bắt đầu bằng 48, còn Request dùng toàn bộ PO.
 Bảng PO, GR, Request lưu các dòng gốc trong raw_json và các cột đã chuẩn hóa. Bảng sources chứa tiêu đề, cấu hình nguồn và thời gian đồng bộ. Các cột tổng hợp mặc định tính GR loại 101, trừ loại 102. Bật 105/106 chỉ thay đổi báo cáo đang xem. Không chỉnh sửa file Excel nguồn.

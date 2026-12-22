@@ -1,7 +1,7 @@
 name: Request Summary Windows
 on:
   push:
-    branches: [desktop-offline, main, desktop-multiselect-v1.5]
+    branches: [desktop-offline, main, desktop-multiselect-v1.5, desktop-pr-review]
     paths: ['desktop/**', 'Report.html', '.github/workflows/desktop.yml']
   workflow_dispatch:
 permissions:

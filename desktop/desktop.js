@@ -87,6 +87,9 @@ function renderSources(){
     const count=document.createElement("small");count.id="count-"+kind;
     count.textContent=preview?fmt(preview.sheets[kind].length-1)+" dòng":src.Modified?fmt(src.Count)+" đã lưu":"";
     name.append(title,count);
+    const hint=document.createElement("small");
+    hint.textContent=({GR:"Material document list",Request:"Order sparepart list · WK",PO:"PO.xlsx"})[kind];
+    name.append(hint);
     row.dataset.kind=kind;
     const file=document.createElement("div");file.className="src-file";file.id="path-"+kind;
     file.textContent=src.Selected?"Danh sách đã chọn":src.Path||"Chưa chọn dữ liệu";
@@ -219,9 +222,9 @@ id("sync-data").onclick=async()=>{
       const panel=id("po-preview");
       let writing=false;
       for(const c of batch.changes){
-        if(!c.add&&!c.rows.length&&!c.ambiguous&&!c.pr.length&&!c.conflicts.length)continue;
+        if(!c.add&&!c.notes&&!c.rows.length&&!c.ambiguous&&!c.pr.length&&!c.conflicts.length)continue;
         const box=document.createElement("details"),label=document.createElement("summary");
-        label.textContent=c.file+" · "+(c.add?"Thêm cột PO No. · ":"")+c.rows.length+" PO · "+c.pr.length+" PR tự điền · "+c.conflicts.length+" cảnh báo · "+c.ambiguous+" dòng trùng ngày cần kiểm tra";
+        label.textContent=c.file+" · "+c.notes+" ghi chú cập nhật · "+(c.add?"Thêm cột PO No. · ":"")+c.rows.length+" PO · "+c.pr.length+" PR tự điền · "+c.conflicts.length+" cảnh báo · "+c.ambiguous+" dòng trùng ngày cần kiểm tra";
         label.style.cursor="pointer";box.append(label);
         for(const r of c.rows){
           const line=document.createElement("div");
@@ -231,10 +234,11 @@ id("sync-data").onclick=async()=>{
         for(const r of c.pr.concat(c.conflicts)){
           const line=document.createElement("div");
           line.textContent=typeof r==="string"?r:"Dòng "+r.Row+" · SAP "+r.Sap+" · PO "+(r.Po||"—")+" → PR "+r.Pr;
+          if(typeof r==="string")line.style.background=r.includes("Lệch SL")?"#ffe699":"#ffd6d6";
           box.append(line);
         }
         panel.append(box);
-        if(c.add||c.rows.length||c.pr.length)writing=true;
+        if(c.add||c.notes||c.rows.length||c.pr.length)writing=true;
       }
       if(writing){
         const note=document.createElement("strong");
@@ -253,6 +257,12 @@ id("sync-data").onclick=async()=>{
     }
   }catch(e){
     invalidatePreview();if(draftSources)renderSources();
+    const bad=sourceKinds.find(k=>e.message.startsWith(k+" ·"));
+    if(bad){
+      const row=id("pick-"+bad).closest(".src-row");
+      row.style.outline="2px solid #de6464";
+      row.scrollIntoView({block:"nearest"});
+    }
     syncInfo(e.message,true);
   }finally{sourceControls(false)}
 };

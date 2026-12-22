@@ -801,7 +801,7 @@
     .user-form .button{justify-self:start}
     [data-permission][hidden]{display:none!important}
   </style>
-</head>
+<style>#request-panel #request-body tr.rs-qty td{background:#ffe699!important;color:#543700!important}#request-panel #request-body tr.rs-error td{background:#ffd6d6!important;color:#781b23!important}#request-body tr[class*="rs-"] td:nth-child(6){white-space:normal;overflow-wrap:anywhere}</style></head>
 <body>
 <div class="auth-screen" id="auth-screen">
   <section class="auth-card" aria-labelledby="auth-title">
@@ -2033,7 +2033,7 @@ const REQUEST_COLUMNS={
   description:["Description"],stock:["Stock"],reorder:["Reorder Point"],
   lot:["Lot size of reorder"],qty:["Qty need to order","Required Qty"],
   unit:["Unit"],price:["Price(EUR)"],amount:["Amount(EUR)"],
-  orderType:["OrderType"],note:["Note"],supplier:["Supplier"],
+  orderType:["OrderType"],note:["Note"],review:["RS PR Review"],supplier:["Supplier"],
   hall:["Hall"],status:["Status"],po:["PO No.","PO No","Purchase order","PO","PO Number","Purchasing Document","Pur. Doc."],
   orderedDate:["Ordered date","PO date"]
 };
@@ -2127,7 +2127,7 @@ function buildRequestReport(source,poRows,opts={}){
       qty:number(c("qty")),unit:String(c("unit")).trim(),
       stock:number(c("stock")),reorder:number(c("reorder")),
       lot:number(c("lot")),price:number(c("price")),amount:number(c("amount")),
-      orderType:String(c("orderType")).trim(),note:String(c("note")).trim(),
+      orderType:String(c("orderType")).trim(),review:String(c("review")||"").trim(),note:[c("note"),c("review")].filter(Boolean).join(" · "),
       matches,poQty,grQty,percent,link
     };
     r.weekYear=requestWeekYear(r.file,r.date,r.week);
@@ -2540,6 +2540,7 @@ function requestRowDOM(r){
   const st=document.createElement("span");
   st.className="tag "+requestStatusClass(r.status);
   st.textContent=translateLabel(r.status)||"—";status.appendChild(st);
+  if(r.review){tr.classList.add(r.review.startsWith("Lệch")?"rs-qty":"rs-error");tr.title=r.review;status.appendChild(document.createElement("br"));const warning=document.createElement("small");warning.textContent=r.review;status.appendChild(warning);}
   td(tr,r.pr||"—","sap");td(tr,r.po||"—",r.po?"sap":"empty");
   td(tr,displayDate(r.orderedDate));
   td(tr,fmt(r.poQty),"number");
