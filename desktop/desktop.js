@@ -143,6 +143,23 @@ function renderSources(){
     }
     row.append(name,file,select,actions);list.append(row);
   }
+  const me=preview?.sources.ME56||draftSources.ME56;
+  const box=document.createElement("div");box.className="src-row";
+  box.innerHTML='<div><b class="src-name">ME56</b><small>PR · Tùy chọn</small></div><div class="src-file"></div><small></small><div class="source-pickers"><button type="button" class="button" id="me56-pick">Chọn TXT</button><button type="button" class="button" id="me56-clear">Bỏ chọn</button></div>';
+  box.children[1].textContent=me?.Path||"Chọn ME56.txt để tự điền PR";
+  box.children[2].textContent=me?fmt(me.Count)+" dòng":"";
+  list.append(box);
+  id("me56-clear").hidden=!me;
+  async function selectMe(clear){
+    invalidatePreview();sourceControls(true);
+    try{
+      const next=await native("me56",{clear:clear?"yes":"no"});
+      if(next){if(clear)delete draftSources.ME56;else draftSources.ME56=next;}
+    }catch(e){syncInfo(e.message,true)}
+    finally{renderSources();sourceControls(false)}
+  }
+  id("me56-pick").onclick=()=>selectMe(false);
+  id("me56-clear").onclick=()=>selectMe(true);
 }
 async function openSources(){
   if(currentUser?.role!=="admin"||state.loading)return;
@@ -213,7 +230,7 @@ id("sync-data").onclick=async()=>{
         }
         for(const r of c.pr.concat(c.conflicts)){
           const line=document.createElement("div");
-          line.textContent=typeof r==="string"?r:"Dòng "+r.Row+" · SAP "+r.Sap+" · PO "+r.Po+" → PR "+r.Pr;
+          line.textContent=typeof r==="string"?r:"Dòng "+r.Row+" · SAP "+r.Sap+" · PO "+(r.Po||"—")+" → PR "+r.Pr;
           box.append(line);
         }
         panel.append(box);
@@ -224,7 +241,7 @@ id("sync-data").onclick=async()=>{
         note.textContent="Khi lưu, ứng dụng sẽ sửa file Request gốc và giữ bản cũ trong RequestSummary-Backups. Đóng file Excel trước khi lưu.";
         panel.append(note);
       }
-      const summary=(missing?fmt(missing)+" dòng chưa xác định được PO. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
+      const summary=(batch.sources.ME56?"ME56 · "+fmt(batch.changes.reduce((sum,c)=>sum+c.pr.length,0))+" PR sẽ điền. ":"")+(missing?fmt(missing)+" dòng chưa xác định được PO. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
       syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);
       id("sync-data").textContent=writing?"Ghi PR/PO vào Excel và lưu .db":"Lưu vào .db";
     }else{

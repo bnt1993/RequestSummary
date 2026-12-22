@@ -45,6 +45,27 @@ static class SelfTest
     public static string FileFor(string root,string kind) => Path.Combine(root,kind,"Excel "+kind+".xlsx");
     public static void Prepare(string root, LocalData data)
     {
+        File.WriteAllText(Path.Combine(root,"ME56.txt"),"""
+            |  Requisn    Item     Requested Qty   Un  Deliv. Date |
+            |  S C R OTy. I A      Ordered Qty     Un  Release Date |
+            |X 123       Vong bi |
+            |  001235   00010           8 EA D 15.10.2026 |
+            |  N B   NB                    02.10.2026 |
+            |  Last PO 9999999999 |
+            """);
+        var fixture=Environment.GetEnvironmentVariable("ME56_FIXTURE");
+        if(!string.IsNullOrEmpty(fixture)){
+            var inputs=new Dictionary<string,Source>{
+                ["PO"]=ExcelSources.Inspect(Path.Combine(fixture,"PO.xlsx"),"PO"),
+                ["GR"]=ExcelSources.Inspect(Path.Combine(fixture,"Material document list.xlsx"),"GR"),
+                ["Request"]=ExcelSources.Inspect(Directory.GetFiles(fixture,"*WK48.xlsx").Single(),"Request"),
+                ["ME56"]=Me56.Inspect(Path.Combine(fixture,"ME56.txt"))
+            };
+            var actual=ExcelSources.Stage(inputs,inputs.ToDictionary(k=>k.Key,k=>k.Value.Sheet==""?k.Value.Options.First():k.Value.Sheet));
+            Log($"ME56 {actual.Entries.Count}, distinct {actual.Entries.Select(x=>x.Pr).Distinct().Count()}, WK48 {actual.Sheets["Request"].Count-1}, filled {actual.Plans.Single().PrChanges.Count}, flags {actual.Plans.Single().Conflicts.Count}");
+            if(actual.Entries.Count!=188||actual.Entries.Select(x=>x.Pr).Distinct().Count()!=177||actual.Sheets["Request"].Count!=19||actual.Plans.Single().PrChanges.Count!=0||actual.Plans.Single().Conflicts.Count!=18)throw new Exception("ME56 real file regression");
+            Log("PASS ME56 real export and WK48 no false assignment");
+        }
         var legacy=Path.Combine(root,"all.xlsx");
         Sample(legacy);
         var old=ExcelSources.Kinds.ToDictionary(k=>k,k=>new Source(legacy,k,[k]));
@@ -119,6 +140,8 @@ static class SelfTest
         await Wait("!document.querySelector('#append-Request').disabled && document.querySelector('#sheet-Request').value==='Sheet1'","Remove one file");
         await Run("document.querySelector('#append-Request').click()");
         await Wait("document.querySelectorAll('#path-Request .remove-source').length===2 && !document.querySelector('#sync-data').disabled","Append and ignore repeated paths");
+        await Run("document.querySelector('#me56-pick').click()");
+        await Wait("!document.querySelector('#me56-clear').hidden && !document.querySelector('#sync-data').disabled","Select ME56 text export");
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelector('#sync-data').textContent==='Ghi PR/PO vào Excel và lưu .db'","Preview");
         var dbPath=Path.Combine(root,"RequestSummary.db");
@@ -133,7 +156,9 @@ static class SelfTest
         reader.SignIn("login","test-offline-1");
         var store=new ReportStore(root,reader);
         var sources=store.Sources();
-        if(sources.Values.Select(s=>s.Path).Distinct().Count()!=3)throw new Exception("Missing persisted paths");
+        if(!store.Prior().Contains(("123","001235")))throw new Exception("ME56 missing PR history");
+        Log("PASS ME56 persisted SAP and PR");
+        if(sources.Values.Select(s=>s.Path).Distinct().Count()!=4)throw new Exception("Missing persisted paths");
         void CheckDatabase() {
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
             db.Open();

@@ -7,6 +7,7 @@ record Member(string Name,string Sheet,int Count,long Modified,long Size);
 record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null, string[]? Selected = null);
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
+    public List<Requisition> Entries {get;set;}=new();
     public List<EditPlan> Plans { get; }=new();
     public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous,pr=x.PrChanges,conflicts=x.Conflicts}) };
 }
@@ -30,7 +31,7 @@ static class ExcelSources
             ?? (options.Count==1 ? options[0] : "");
         return new(path,selected,options.ToArray());
     }
-    public static ImportBatch Stage(Dictionary<string,Source> draft, Dictionary<string,string> choices)
+    public static ImportBatch Stage(Dictionary<string,Source> draft, Dictionary<string,string> choices,HashSet<(string,string)>? prior=null,bool verify=false)
     {
         var plans=new List<EditPlan>();
         var sources=new Dictionary<string,Source>();
@@ -55,7 +56,11 @@ static class ExcelSources
         }
         var batch=new ImportBatch(sources,sheets,DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss",CultureInfo.InvariantCulture));
         batch.Plans.AddRange(plans);
-        AutoPO.Match(batch);
+        if(draft.TryGetValue("ME56",out var me)){
+            if(verify){batch.Sources["ME56"]=me;batch.Entries=Me56.Parse(me.Path);}
+            else Me56.Prepare(batch,me,prior??new());
+        }
+        if(!verify)AutoPO.Match(batch);
         return batch;
     }
     static (Source meta,List<object?[]> rows) ReadOne(Source src,string sheet,List<EditPlan>? plans=null)

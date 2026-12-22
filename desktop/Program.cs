@@ -132,6 +132,21 @@ sealed class MainWindow : Form
                     draft = await Task.Run(store.Sources);
                     result = new { sources=draft, location=store.Location };
                     break;
+                case "me56":{
+                    data.RequireAdmin();
+                    if(draft==null)throw new InvalidOperationException("Cần chọn lại nguồn.");
+                    candidate=null;
+                    if(Value("clear")=="yes"){draft.Remove("ME56");result=true;break;}
+                    string txtPath;
+                    if(test)txtPath=Path.Combine(workspace,"ME56.txt");
+                    else{
+                        using var meDialog=new OpenFileDialog{Filter="ME56 (*.txt)|*.txt",Title="Chọn file xuất từ ME56"};
+                        if(meDialog.ShowDialog(this)!=DialogResult.OK){result=false;break;}
+                        txtPath=meDialog.FileName;
+                    }
+                    result=draft["ME56"]=await Task.Run(()=>Me56.Inspect(txtPath));
+                    break;
+                }
                 case "append":
                 case "remove":
                 case "folder":
@@ -178,7 +193,7 @@ sealed class MainWindow : Form
                     candidate = null;
                     if(draft==null)throw new InvalidOperationException("Cần chọn lại nguồn.");
                     var choices = msg.GetProperty("choices").Deserialize<Dictionary<string,string>>()!;
-                    candidate = await Task.Run(() => ExcelSources.Stage(draft,choices));
+                    candidate = await Task.Run(() => ExcelSources.Stage(draft,choices,store.Prior()));
                     result = candidate.Payload;
                     break;
                 case "commit":

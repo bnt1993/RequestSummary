@@ -1,6 +1,8 @@
-REQUEST SUMMARY 1.6  |  WINDOWS x64
+REQUEST SUMMARY 1.7  |  WINDOWS x64
 
 MÃ PR
+Admin có thể chọn thêm ME56.txt (xuất dạng danh sách như file mẫu). App đọc Requisn, bỏ qua Item và Last PO. Yêu cầu khớp SAP, số lượng và đơn vị. Chọn Release Date gần nhất từ ngày Request trở đi, ưu tiên yêu cầu cũ trước. Nếu lệch lô tối thiểu, hãy sửa Request và kiểm tra lại. Khi có nhiều kết quả cùng ngày hoặc SAP + PR đã được dùng, xem cảnh báo trước khi ghi. Lịch sử cặp đã dùng được giữ trong .db kể cả khi bỏ file tuần cũ. Nếu thiếu PR phù hợp, app không đoán PO theo ngày khi bật ME56. Chọn Bỏ chọn để trở về chế độ Excel.
+ 
 Bổ sung Purchase Requisition (PR No., PR hoặc BANFN) trong file PO và/hoặc Request. Khi Request có PR, chỉ tự ghép PO cùng SAP, PR và ngày đặt sau ngày yêu cầu. Nếu PO thiếu PR, không tự đoán. Khi cặp SAP + PO chỉ có một PR, app có thể ghi PR vào Request sau khi Admin xác nhận. App giữ nguyên PR/PO đã nhập. Chống dùng lại SAP + PO trong các file Request đang chọn. Chưa đối chiếu PR Item hoặc nạp riêng danh sách PR.
 
 CÀI ĐẶT VÀ NÂNG CẤP

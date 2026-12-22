@@ -18,9 +18,9 @@ record EditPlan(string Path,string Sheet,List<int> Rows,int Column,int PrColumn=
 static class AutoPO
 {
     static int Find(object?[] headers,params string[] keys)=>Array.FindIndex(headers,h=>keys.Contains(ExcelSources.Key(h)));
-    static string Cell(object?[] row,int i)=>i<0 || i>=row.Length?"":Convert.ToString(row[i],CultureInfo.InvariantCulture)?.Trim()??"";
-    static string Code(string s)=>System.Text.RegularExpressions.Regex.Replace(s,@"\.0+$","");
-    static DateTime? Date(string s){
+    public static string Cell(object?[] row,int i)=>i<0 || i>=row.Length?"":Convert.ToString(row[i],CultureInfo.InvariantCulture)?.Trim()??"";
+    public static string Code(string s)=>System.Text.RegularExpressions.Regex.Replace(s,@"\.0+$","");
+    public static DateTime? Date(string s){
         if(int.TryParse(s,out int n)&&n>=1000&&n<100000)return DateTime.FromOADate(n);
         string[] formats=["yyyy-M-d","yyyy/M/d","d/M/yyyy","d.M.yyyy","d-M-yyyy","d M yyyy"];
         return DateTime.TryParseExact(s,formats,CultureInfo.InvariantCulture,DateTimeStyles.None,out var dt)?dt:null;
@@ -47,6 +47,7 @@ static class AutoPO
             }
         }
         foreach(var t in tasks.OrderByDescending(t=>t.pr!="").ThenBy(t=>t.date)){
+            if(batch.Sources.ContainsKey("ME56")&&t.pr=="")continue;
             var plan=t.plan;var material=t.sap;var selected=t.po;
             var candidates=lookup[material];
             if(selected==""){
@@ -161,7 +162,7 @@ static class AutoPO
                 File.Replace(x.Temp,x.Original,x.Backup);
                 replaced.Push((x.Original,x.Backup));
             }
-            var check=ExcelSources.Stage(batch.Sources,batch.Sources.ToDictionary(x=>x.Key,x=>x.Value.Sheet));
+            var check=ExcelSources.Stage(batch.Sources,batch.Sources.ToDictionary(x=>x.Key,x=>x.Value.Sheet),verify:true);
             if(check.Plans.Any(x=>x.Add||x.PrChanges.Count>0||x.Changes.Count!=0))throw new IOException("Không xác minh được cột PO.");
             foreach(var kind in ExcelSources.Kinds){
                 var expected=batch.Sheets[kind];var actual=check.Sheets[kind];
