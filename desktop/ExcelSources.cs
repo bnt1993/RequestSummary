@@ -4,7 +4,7 @@ using ExcelDataReader;
 namespace RequestSummary;
 
 record Member(string Name,string Sheet,int Count,long Modified,long Size);
-record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null);
+record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null, string[]? Selected = null);
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
     public List<EditPlan> Plans { get; }=new();
@@ -117,6 +117,15 @@ static class ExcelSources
         var template=Inspect(paths[0],kind);
         return new(path,Auto,[Auto,..template.Options],Files:paths.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray());
     }
+    public static Source SelectFiles(IEnumerable<string> paths,string kind)
+    {
+        var chosen=paths.Select(p=>Path.GetFullPath(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if(chosen.Length==0)return new Source("","",[]);
+        if(chosen.Any(p=>Path.GetFileName(p).StartsWith("~$")))throw new InvalidDataException("Hãy bỏ file tạm ~$ khỏi danh sách.");
+        var first=Inspect(chosen[0],kind);
+        if(chosen.Length==1)return first;
+        return new(chosen[0],Auto,[Auto,..first.Options],Files:chosen.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray(),Selected:chosen);
+    }
     static void PrepareRequest(List<object?[]> rows,string filename)
     {
         var headers=rows[0].ToList();
@@ -145,7 +154,7 @@ static class ExcelSources
         var merged=new List<object?[]>();
         string[]? template=null;
         int fileIndex=-1;
-        foreach(var path in FilesIn(src.Path)){
+        foreach(var path in src.Selected??FilesIn(src.Path)){
             try {
                 var current=Inspect(path,kind);
                 var sheet=choice==Auto?current.Sheet:choice;
@@ -181,7 +190,7 @@ static class ExcelSources
     {
         foreach (var (kind,src) in batch.Sources) {
             if(src.Files!=null){
-                var paths=FilesIn(src.Path);
+                var paths=src.Selected??FilesIn(src.Path);
                 if(paths.Length!=src.Files.Length)throw new IOException(kind+" · Danh sách file đã thay đổi.");
                 for(int i=0;i<paths.Length;i++){
                     var file=new FileInfo(paths[i]);

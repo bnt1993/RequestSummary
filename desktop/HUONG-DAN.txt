@@ -1,18 +1,22 @@
-REQUEST SUMMARY 1.4  |  WINDOWS x64
+REQUEST SUMMARY 1.5  |  WINDOWS x64
 
 CÀI ĐẶT VÀ NÂNG CẤP
 Giải nén, mở RequestSummary.exe ở thư mục có quyền ghi. Máy cần Microsoft Edge WebView2 Runtime. Ứng dụng không cần máy chủ hoặc cài Excel.
 Nếu nâng cấp từ bản 1.0, đóng ứng dụng, sao lưu thư mục Data và thay file EXE. Giữ nguyên Data\settings.json để dùng lại mật khẩu và đường dẫn cũ. Lần đầu dùng bản 1.1, Admin cần đồng bộ để tạo file .db.
 
-THƯ MỤC GR VÀ REQUEST
-PO vẫn dùng một file. Với GR, bấm Chọn thư mục và trỏ tới Material document list. Với Request, chọn Approved file. Bạn vẫn có thể dùng file đơn như trước.
+CHỌN NHIỀU FILE
+Với mỗi nguồn PO, GR hoặc Request, bấm Chọn file, giữ Ctrl để chọn nhiều file rời hoặc Shift để chọn một dải. Bấm + Thêm file để bổ sung từ thư mục khác. Chọn lại file thay thế danh sách. Dấu × chỉ bỏ file khỏi danh sách, không xóa trên đĩa. Lưu để ghi nhớ các đường dẫn. Cùng một đường dẫn chỉ được nhập một lần trong mỗi nguồn. Tránh chọn các bản sao chứa dữ liệu chồng lặp.
+Bấm Thu gọn để mở rộng vùng đọc bảng. Ctrl + K chuyển đến ô tìm kiếm. Bấm một dòng để đánh dấu, bấm đúp để xem chi tiết.
+
+CHỌN THƯ MỤC
+Tất cả các nguồn đều hỗ trợ chọn cả thư mục. Với GR, bấm Chọn thư mục và trỏ tới Material document list. Với Request, chọn Approved file. Bạn vẫn có thể dùng file đơn như trước.
 Mỗi lần kiểm tra, app quét lại tất cả file .xlsx và .XLSX ngay trong từng thư mục, bỏ file tạm ~$ và không quét thư mục con. Không để bản sao hay file không liên quan ở đó. Mỗi nguồn cần cùng bộ cột, được đổi thứ tự. Tự chọn sheet ưu tiên tên GR hoặc Request, sau đó sheet duy nhất. Nếu có nhiều sheet hãy chọn tên chung trong danh sách của file đầu tiên.
 Trong chế độ thư mục, tên file Request thật được dùng để lấy tuần WKxx. GR được gộp qua các năm. Bấm số file để xem danh sách. Kiểm tra đủ file và số dòng trước khi lưu. Nguồn bị bỏ khỏi thư mục sẽ không góp dữ liệu vào lần lưu sau.
 Để nâng cấp từ 1.1, giữ thư mục Data, thay EXE, đăng nhập Admin và thay hai nguồn bằng thư mục.
  
 ĐỒNG BỘ
 1. Mở Quản trị viên. Tạo mật khẩu từ 10 ký tự nếu chưa có.
-2. Bấm Nguồn dữ liệu. Chọn file .xlsx cho PO, GR và Request trong ba thư mục tùy ý. Có thể dùng lại một file nhiều sheet. Kiểm tra tên sheet ở mỗi dòng. Nếu đổi tên sheet trong Excel, bấm Đổi file và chọn lại file đó.
+2. Bấm Nguồn dữ liệu. Chọn file .xlsx cho PO, GR và Request trong ba thư mục tùy ý. Có thể dùng lại một file nhiều sheet. Kiểm tra tên sheet ở mỗi dòng. Nếu đổi tên sheet trong Excel, bấm Chọn lại file và chọn lại file đó.
 3. Lưu thay đổi trong Excel trước. Ứng dụng đọc giá trị công thức đã lưu. Bấm Kiểm tra và đối chiếu rồi kiểm tra số dòng, số yêu cầu khớp, các cảnh báo.
 4. Bấm Lưu vào .db để thay thế toàn bộ bản dữ liệu trước. Nếu lỗi đọc nguồn hoặc ghi dữ liệu, thay đổi không được lưu. Không có lịch sử phiên bản. Muốn giữ bản cũ, đóng app và sao lưu Data trước.
 5. Khi file Excel thay đổi, Admin lặp lại bước 2–4. Đường dẫn và tên sheet đã lưu sẽ được điền sẵn.

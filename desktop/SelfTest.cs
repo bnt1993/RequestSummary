@@ -108,18 +108,25 @@ static class SelfTest
         await Run("document.querySelector('#upload-btn').click()");
         await Wait("document.querySelector('#pick-PO') && !document.querySelector('#pick-PO').disabled","Source manager");
         foreach(var kind in ExcelSources.Kinds) {
-            string prefix=kind=="PO"?"pick":"folder";
+            string prefix=kind=="GR"?"folder":"pick";
             string selected=kind=="PO"?"Sheet1":ExcelSources.Auto;
             await Run($"document.querySelector('#{prefix}-{kind}').click()");
             await Wait($"document.querySelector('#sheet-{kind}').value==='{selected}' && !document.querySelector('#pick-{kind}').disabled",kind+" single-sheet auto selection");
         }
+        await Wait("document.querySelectorAll('#path-Request .remove-source').length===2","Multi-file selection");
+        await Run("document.querySelectorAll('#path-Request .remove-source')[1].click()");
+        await Wait("!document.querySelector('#append-Request').disabled && document.querySelector('#sheet-Request').value==='Sheet1'","Remove one file");
+        await Run("document.querySelector('#append-Request').click()");
+        await Wait("document.querySelectorAll('#path-Request .remove-source').length===2 && !document.querySelector('#sync-data').disabled","Append and ignore repeated paths");
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelector('#sync-data').textContent==='Ghi PO vào Excel và lưu .db'","Preview");
         var dbPath=Path.Combine(root,"RequestSummary.db");
         if(File.Exists(dbPath)) throw new Exception("Wrote without confirmation");
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelectorAll('#report-body tr[data-report-row]').length===1 && POGR.getRequestState().rows[0].grQty===5 && POGR.getRequestState().rows[0].link==='partial' && !document.querySelector('#upload-btn').disabled","PO prefix filter, 101/102 and Request link");
-        await Run("document.querySelector('#tab-request-dashboard').click()");
+        await Run("document.querySelector('#toggle-layout').click(); document.querySelector('#report-body tr').click()");
+        await Wait("document.querySelector('#report-body .row-selected') && getComputedStyle(document.querySelector('#po-gr-panel .kpis')).display==='none'","Compact view and row highlight");
+        await Run("document.querySelector('#toggle-layout').click();document.querySelector('#tab-request-dashboard').click()");
         await Wait("document.querySelector('#dash-detail-body tr')","Dashboard");
         var reader=new LocalData(root);
         reader.SignIn("login","test-offline-1");
@@ -137,6 +144,14 @@ static class SelfTest
         Log("PASS SQLite relational tables and saved mappings");
         await Wait("POGR.getRequestState().rows.map(x=>x.week).join(',')==='WK32,WK48'","Actual weekly filenames");
         var choices=sources.ToDictionary(pair=>pair.Key,pair=>pair.Value.Sheet);
+        if(sources["Request"].Selected?.Length!=2)throw new Exception("Lost selection");
+        var extra=Path.Combine(root,"extra.xlsx");
+        Sample(extra,1);
+        var multi=new Dictionary<string,Source>(sources);
+        multi["PO"]=ExcelSources.SelectFiles([FileFor(root,"PO"),extra,extra],"PO");
+        var checkedBatch=ExcelSources.Stage(multi,choices);
+        if(checkedBatch.Sheets["PO"].Count!=5)throw new Exception("Multi PO");
+        Log("PASS PO files from two directories and persisted Request list");
         var staged=ExcelSources.Stage(sources,choices);
         if(staged.Plans.Any(p=>p.Add||p.Changes.Count!=0)||Directory.GetFiles(Path.Combine(root,"Request","RequestSummary-Backups"),"*.xlsx",SearchOption.AllDirectories).Length!=1)throw new Exception("Unexpected PO changes on second scan");
         Log("PASS nearest subsequent PO written into missing column, backup and idempotent rescan");
@@ -159,7 +174,7 @@ static class SelfTest
         File.WriteAllText(Path.Combine(root,"GR","new.xlsx"),"bad");
         try {ExcelSources.CheckUnchanged(again);throw new Exception("Missed new file");} catch(IOException){}
         Log("PASS changed file list detected before commit");
-        foreach(var src in sources.Values)if(src.Files!=null)Directory.Delete(src.Path,true);else File.Delete(src.Path);
+        foreach(var src in sources.Values)if(src.Selected!=null){foreach(var p in src.Selected)File.Delete(p);}else if(src.Files!=null)Directory.Delete(src.Path,true);else File.Delete(src.Path);
         await Run("document.querySelector('#upload-btn').click()");
         await Wait("document.querySelector('#sync-data').disabled===false && document.querySelector('#sources-modal').open && document.querySelector('#sheet-Request').value==='(Tự chọn sheet)'","Reload source paths");
         await Run("document.querySelector('#sync-data').click()");
