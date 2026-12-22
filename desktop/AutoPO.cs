@@ -6,8 +6,11 @@ using System.Xml.Linq;
 namespace RequestSummary;
 
 record Assignment(int Row,string Sap,string Requested,string Po,string Ordered);
-record EditPlan(string Path,string Sheet,List<int> Rows,int Column)
+record PrFill(int Row,string Sap,string Po,string Pr);
+record EditPlan(string Path,string Sheet,List<int> Rows,int Column,int PrColumn=-1)
 {
+    public List<PrFill> PrChanges {get;}=new();
+    public List<string> Conflicts {get;}=new();
     public bool Add=>Column<0;
     public List<Assignment> Changes {get;}=new();
     public int Ambiguous {get;set;}
@@ -15,9 +18,9 @@ record EditPlan(string Path,string Sheet,List<int> Rows,int Column)
 static class AutoPO
 {
     static int Find(object?[] headers,params string[] keys)=>Array.FindIndex(headers,h=>keys.Contains(ExcelSources.Key(h)));
-    static string Cell(object?[] row,int i)=>i<0 || i>=row.Length?"":Convert.ToString(row[i],CultureInfo.InvariantCulture)?.Trim()??"";
-    static string Code(string s)=>System.Text.RegularExpressions.Regex.Replace(s,@"\.0+$","");
-    static DateTime? Date(string s){
+    public static string Cell(object?[] row,int i)=>i<0 || i>=row.Length?"":Convert.ToString(row[i],CultureInfo.InvariantCulture)?.Trim()??"";
+    public static string Code(string s)=>System.Text.RegularExpressions.Regex.Replace(s,@"\.0+$","");
+    public static DateTime? Date(string s){
         if(int.TryParse(s,out int n)&&n>=1000&&n<100000)return DateTime.FromOADate(n);
         string[] formats=["yyyy-M-d","yyyy/M/d","d/M/yyyy","d.M.yyyy","d-M-yyyy","d M yyyy"];
         return DateTime.TryParseExact(s,formats,CultureInfo.InvariantCulture,DateTimeStyles.None,out var dt)?dt:null;
@@ -26,25 +29,51 @@ static class AutoPO
         var orders=batch.Sheets["PO"];var requests=batch.Sheets["Request"];
         var h=orders[0];
         int sap=Find(h,"material","materialnumber","sap"),po=Find(h,"purdoc","purchaseorder","ponum","ponumber","purchasingdocument"),date=Find(h,"docdate","podate","documentdate");
-        var lookup=orders.Skip(1).Select(r=>(Sap:Code(Cell(r,sap)),Po:Code(Cell(r,po)),Day:Date(Cell(r,date))))
-            .Where(x=>x.Sap!=""&&x.Po!=""&&x.Day!=null).GroupBy(x=>x.Sap)
-            .ToDictionary(g=>g.Key,g=>g.GroupBy(x=>x.Day!.Value).OrderBy(v=>v.Key)
-                .Select(v=>(Day:v.Key,Ids:v.Select(x=>x.Po).Distinct().Take(2).ToArray())).ToArray());
+        int pr=Array.FindIndex(h,ExcelSources.IsPR);
+        var lookup=orders.Skip(1).Select(r=>(Sap:Code(Cell(r,sap)),Po:Code(Cell(r,po)),Day:Date(Cell(r,date)),Pr:Code(Cell(r,pr))))
+            .Where(x=>x.Sap!=""&&x.Po!="").ToLookup(x=>x.Sap);
         h=requests[0];
-        int rs=Find(h,"sapno","sapnumber","material"),rp=Array.FindIndex(h,ExcelSources.IsPO),rd=Find(h,"requesteddate","requestdate");
+        int rs=Find(h,"sapno","sapnumber","material"),rp=Array.FindIndex(h,ExcelSources.IsPO),rd=Find(h,"requesteddate","requestdate"),rr=Array.FindIndex(h,ExcelSources.IsPR);
         if(rp<0)throw new InvalidDataException("Thiếu cột PO sau khi chuẩn hóa.");
         int i=0;
+        var tasks=new List<(EditPlan plan,int n,object?[] row,string sap,string po,string pr,DateTime? date)>();
+        var used=new HashSet<(string,string)>();
         foreach(var plan in batch.Plans){
-            for(int j=1;j<plan.Rows.Count;j++){
+            foreach(var n in plan.Rows.Skip(1)){
                 var row=requests[++i];
-                if(Cell(row,rp)!="")continue;
-                string material=Code(Cell(row,rs));
-                if(Date(Cell(row,rd)) is not DateTime requested||!lookup.TryGetValue(material,out var days))continue;
-                var first=days.FirstOrDefault(x=>x.Day>requested);
-                if(first.Ids==null)continue;
-                if(first.Ids.Length>1){plan.Ambiguous++;continue;}
-                row[rp]=first.Ids[0];
-                plan.Changes.Add(new(plan.Rows[j],material,requested.ToString("dd/MM/yyyy"),first.Ids[0],first.Day.ToString("dd/MM/yyyy")));
+                var material=Code(Cell(row,rs));var existing=Code(Cell(row,rp));
+                if(existing!=""&&!used.Add((material,existing)))plan.Conflicts.Add($"Dòng {n} · trùng SAP {material} + PO {existing}");
+                tasks.Add((plan,n,row,material,existing,Code(Cell(row,rr)),Date(Cell(row,rd))));
+            }
+        }
+        foreach(var t in tasks.OrderByDescending(t=>t.pr!="").ThenBy(t=>t.date)){
+            if(batch.Sources.ContainsKey("ME56")&&t.pr=="")continue;
+            var plan=t.plan;var material=t.sap;var selected=t.po;
+            var candidates=lookup[material];
+            if(selected==""){
+                if(t.date is not DateTime requested)continue;
+                var available=candidates.Where(x=>x.Day>requested&&!used.Contains((material,x.Po)));
+                if(t.pr!="")available=available.Where(x=>x.Pr==t.pr);
+                var first=available.OrderBy(x=>x.Day).FirstOrDefault();
+                if(first.Day==null){
+                    if(t.pr!="")plan.Conflicts.Add($"Dòng {t.n} · PR {t.pr} chưa có PO phù hợp");
+                    continue;
+                }
+                if(available.Any(x=>x.Day==first.Day&&x.Po!=first.Po)){plan.Ambiguous++;continue;}
+                selected=first.Po;
+                if(candidates.Where(x=>x.Po==selected&&x.Pr!="").Select(x=>x.Pr).Distinct().Take(2).Count()>1){
+                    plan.Conflicts.Add($"Dòng {t.n} · PO {selected} liên kết nhiều PR");continue;
+                }
+                used.Add((material,selected));
+                t.row[rp]=selected;
+                plan.Changes.Add(new(t.n,material,requested.ToString("dd/MM/yyyy"),selected,first.Day.Value.ToString("dd/MM/yyyy")));
+            }
+            var prs=candidates.Where(x=>x.Po==selected&&x.Pr!="").Select(x=>x.Pr).Distinct().ToArray();
+            if(prs.Length>1||prs.Length==1&&t.pr!=""&&prs[0]!=t.pr){
+                plan.Conflicts.Add($"Dòng {t.n} · cần kiểm tra PR của PO {selected}");
+            }else if(rr>=0&&prs.Length==1&&t.pr==""){
+                t.row[rr]=prs[0];
+                plan.PrChanges.Add(new(t.n,material,selected,prs[0]));
             }
         }
     }
@@ -58,7 +87,7 @@ static class AutoPO
         while(n>0){n--;s=(char)('A'+n%26)+s;n/=26;}
         return s;
     }
-    static void Patch(string file,EditPlan plan){
+    internal static void Patch(string file,EditPlan plan){
         using var zip=ZipFile.Open(file,ZipArchiveMode.Update);
         XDocument Load(string name){
             using var input=(zip.GetEntry(name)??throw new InvalidDataException("Không đọc được "+name)).Open();
@@ -96,6 +125,15 @@ static class AutoPO
         }
         if(plan.Add)Put(plan.Rows[0],"PO No.");
         foreach(var change in plan.Changes)Put(change.Row,change.Po);
+        int end=col;
+        if(plan.PrChanges.Count>0){
+            col=plan.PrColumn<0?Math.Max(last,col)+1:plan.PrColumn+1;
+            if(col>16384)throw new IOException("Không còn vị trí thêm cột PR.");
+            if(plan.PrColumn<0)Put(plan.Rows[0],"PR No.");
+            foreach(var change in plan.PrChanges)Put(change.Row,change.Pr);
+            end=Math.Max(end,col);
+        }
+        col=end;
         if(col>Col(range[^1]))dim?.SetAttributeValue("ref",range[0]+":"+Letters(col)+rows.Keys.Max());
         zip.GetEntry(target)!.Delete();
         using var output=zip.CreateEntry(target).Open();
@@ -108,7 +146,7 @@ static class AutoPO
         var replaced=new Stack<(string Original,string Backup)>();
         string stamp=DateTime.Now.ToString("yyyyMMdd-HHmmss")+"-"+Guid.NewGuid().ToString("N")[..8];
         try{
-            foreach(var plan in batch.Plans.Where(x=>x.Add||x.Changes.Count>0)){
+            foreach(var plan in batch.Plans.Where(x=>x.Add||x.PrChanges.Count>0||x.Changes.Count>0)){
                 var folder=Path.GetDirectoryName(plan.Path)!;
                 var archive=Path.Combine(folder,"RequestSummary-Backups",stamp);
                 Directory.CreateDirectory(archive);
@@ -124,8 +162,8 @@ static class AutoPO
                 File.Replace(x.Temp,x.Original,x.Backup);
                 replaced.Push((x.Original,x.Backup));
             }
-            var check=ExcelSources.Stage(batch.Sources,batch.Sources.ToDictionary(x=>x.Key,x=>x.Value.Sheet));
-            if(check.Plans.Any(x=>x.Add||x.Changes.Count!=0))throw new IOException("Không xác minh được cột PO.");
+            var check=ExcelSources.Stage(batch.Sources,batch.Sources.ToDictionary(x=>x.Key,x=>x.Value.Sheet),verify:true);
+            if(check.Plans.Any(x=>x.Add||x.PrChanges.Count>0||x.Changes.Count!=0))throw new IOException("Không xác minh được cột PO.");
             foreach(var kind in ExcelSources.Kinds){
                 var expected=batch.Sheets[kind];var actual=check.Sheets[kind];
                 if(expected.Count!=actual.Count)throw new IOException("Số dòng thay đổi.");

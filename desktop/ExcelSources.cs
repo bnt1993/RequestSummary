@@ -4,11 +4,12 @@ using ExcelDataReader;
 namespace RequestSummary;
 
 record Member(string Name,string Sheet,int Count,long Modified,long Size);
-record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null);
+record Source(string Path, string Sheet, string[] Options, int Count = 0, long Modified = 0, long Size = 0, Member[]? Files = null, string[]? Selected = null);
 record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<object?[]>> Sheets, string Updated)
 {
+    public List<Requisition> Entries {get;set;}=new();
     public List<EditPlan> Plans { get; }=new();
-    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous}) };
+    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous,pr=x.PrChanges,conflicts=x.Conflicts}) };
 }
 
 static class ExcelSources
@@ -30,7 +31,7 @@ static class ExcelSources
             ?? (options.Count==1 ? options[0] : "");
         return new(path,selected,options.ToArray());
     }
-    public static ImportBatch Stage(Dictionary<string,Source> draft, Dictionary<string,string> choices)
+    public static ImportBatch Stage(Dictionary<string,Source> draft, Dictionary<string,string> choices,HashSet<(string,string)>? prior=null,bool verify=false)
     {
         var plans=new List<EditPlan>();
         var sources=new Dictionary<string,Source>();
@@ -55,7 +56,11 @@ static class ExcelSources
         }
         var batch=new ImportBatch(sources,sheets,DateTime.Now.ToString("dd/MM/yyyy HH:mm:ss",CultureInfo.InvariantCulture));
         batch.Plans.AddRange(plans);
-        AutoPO.Match(batch);
+        if(draft.TryGetValue("ME56",out var me)){
+            if(verify){batch.Sources["ME56"]=me;batch.Entries=Me56.Parse(me.Path);}
+            else Me56.Prepare(batch,me,prior??new());
+        }
+        if(!verify)AutoPO.Match(batch);
         return batch;
     }
     static (Source meta,List<object?[]> rows) ReadOne(Source src,string sheet,List<EditPlan>? plans=null)
@@ -98,7 +103,9 @@ static class ExcelSources
         if(plans!=null){
             var cols=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPO(x.h)).ToArray();
             if(cols.Length>1)throw new InvalidDataException("Có nhiều cột PO. Hãy giữ một cột duy nhất.");
-            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i));
+            var prs=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPR(x.h)).ToArray();
+            if(prs.Length>1)throw new InvalidDataException("Có nhiều cột PR.");
+            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i,prs.Length==0?-1:prs[0].i));
         }
         return (new Source(src.Path,actual,options.ToArray(),rows.Count-1,modified,length),rows);
     }
@@ -117,15 +124,25 @@ static class ExcelSources
         var template=Inspect(paths[0],kind);
         return new(path,Auto,[Auto,..template.Options],Files:paths.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray());
     }
+    public static Source SelectFiles(IEnumerable<string> paths,string kind)
+    {
+        var chosen=paths.Select(p=>Path.GetFullPath(p)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if(chosen.Length==0)return new Source("","",[]);
+        if(chosen.Any(p=>Path.GetFileName(p).StartsWith("~$")))throw new InvalidDataException("Hãy bỏ file tạm ~$ khỏi danh sách.");
+        var first=Inspect(chosen[0],kind);
+        if(chosen.Length==1)return first;
+        return new(chosen[0],Auto,[Auto,..first.Options],Files:chosen.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray(),Selected:chosen);
+    }
     static void PrepareRequest(List<object?[]> rows,string filename)
     {
         var headers=rows[0].ToList();
         for(int i=0;i<headers.Count;i++){
             if(i>0&&Key(headers[i-1])=="totalamount" && headers[i] is double)headers[i]="Summary value";
+            if(IsPR(headers[i]))headers[i]="PR No.";
             if(IsPO(headers[i]))
                 headers[i]="PO No.";
         }
-        foreach(string name in new[]{"PO No.","Status","File Name"}){
+        foreach(string name in new[]{"PO No.","PR No.","Status","File Name"}){
             if(!headers.Any(x=>Key(x)==Key(name)))headers.Add(name);
         }
         int file=headers.FindIndex(x=>Key(x)=="filename");
@@ -137,6 +154,7 @@ static class ExcelSources
             rows[i]=row;
         }
     }
+    public static bool IsPR(object? v)=>Key(v) is "pr" or "prno" or "prnumber" or "purchaserequisition" or "purchaserequisitionnumber" or "purchreq" or "banfn" or "mapr" or "sopr";
     public static bool IsPO(object? v)=>Key(v) is "pono" or "po" or "purchaseorder" or "ponumber" or "purchasingdocument" or "purdoc";
     public static string Key(object? value)=>string.Concat((value?.ToString()??"").Where(char.IsLetterOrDigit)).ToLowerInvariant();
     static (Source meta,List<object?[]> rows) Combine(Source src,string kind,string choice,List<EditPlan> plans)
@@ -145,13 +163,19 @@ static class ExcelSources
         var merged=new List<object?[]>();
         string[]? template=null;
         int fileIndex=-1;
-        foreach(var path in FilesIn(src.Path)){
+        foreach(var path in src.Selected??FilesIn(src.Path)){
             try {
                 var current=Inspect(path,kind);
                 var sheet=choice==Auto?current.Sheet:choice;
                 if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
                 var (meta,rows)=ReadOne(current,sheet,kind=="Request"?plans:null);
                 if(kind=="Request")PrepareRequest(rows,Path.GetFileName(path));
+                if(kind=="PO"){
+                    var head=rows[0];
+                    var col=Array.FindIndex(head,IsPR);
+                    if(col<0)rows[0]=[..head,"PR No."];
+                    else head[col]="PR No.";
+                }
                 var names=rows[0].Select(Key).ToArray();
                 var keys=names.Select((k,i)=>k+"#"+names.Take(i).Count(x=>x==k)).ToArray();
                 if(template==null){
@@ -181,7 +205,7 @@ static class ExcelSources
     {
         foreach (var (kind,src) in batch.Sources) {
             if(src.Files!=null){
-                var paths=FilesIn(src.Path);
+                var paths=src.Selected??FilesIn(src.Path);
                 if(paths.Length!=src.Files.Length)throw new IOException(kind+" · Danh sách file đã thay đổi.");
                 for(int i=0;i<paths.Length;i++){
                     var file=new FileInfo(paths[i]);

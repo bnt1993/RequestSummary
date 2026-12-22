@@ -77,6 +77,8 @@ function invalidatePreview(){
 }
 function renderSources(){
   const list=id("sources-list");list.replaceChildren();
+  const configured=sourceKinds.filter(k=>draftSources[k].Path&&draftSources[k].Sheet).length;
+  id("ready-count").textContent=preview?"Đã đối chiếu":configured+"/3 nguồn đã chọn";
   for(const kind of sourceKinds){
     const src=draftSources[kind];
     const row=document.createElement("div");row.className="src-row";
@@ -85,16 +87,24 @@ function renderSources(){
     const count=document.createElement("small");count.id="count-"+kind;
     count.textContent=preview?fmt(preview.sheets[kind].length-1)+" dòng":src.Modified?fmt(src.Count)+" đã lưu":"";
     name.append(title,count);
+    row.dataset.kind=kind;
     const file=document.createElement("div");file.className="src-file";file.id="path-"+kind;
-    file.textContent=src.Path||"Chưa chọn file";
+    file.textContent=src.Selected?"Danh sách đã chọn":src.Path||"Chưa chọn dữ liệu";
     const members=preview?.sources[kind].Files||src.Files;
     if(members){
       const details=document.createElement("details"),summary=document.createElement("summary");
       summary.textContent=members.length+" file Excel";
       details.append(summary);
-      for(const item of members){
+      details.open=!!src.Selected;
+      for(const [index,item] of members.entries()){
         const line=document.createElement("small");
         line.textContent=item.Name+(item.Sheet?" · "+item.Sheet+" · "+fmt(item.Count)+" dòng":"");
+        if(src.Selected){
+          line.title=src.Selected[index];line.className="file-row";
+          const remove=document.createElement("button");remove.className="remove-source";remove.textContent="×";
+          remove.title="Bỏ khỏi danh sách · "+src.Selected[index];remove.setAttribute("aria-label","Bỏ "+item.Name);
+          remove.onclick=()=>choose("remove",index);line.append(remove);
+        }
         details.append(line);
       }
       file.append(details);
@@ -109,12 +119,12 @@ function renderSources(){
       invalidatePreview();renderSources();sourceControls(false);
     };
     const pick=document.createElement("button");
-    pick.className="button";pick.id="pick-"+kind;pick.textContent=src.Path&&!src.Files?"Đổi file":"Chọn file";
+    pick.className="button";pick.id="pick-"+kind;pick.textContent=src.Path?"Chọn lại file":"Chọn file";
     pick.setAttribute("aria-label","Chọn file "+kind);
-    const choose=async action=>{
+    const choose=async (action,index)=>{
       invalidatePreview();renderSources();sourceControls(true);syncInfo("Đang chọn file "+kind+"…");
       try{
-        const selected=await native(action,{kind});
+        const selected=await native(action,{kind,index});
         if(selected){draftSources[kind]=selected;invalidatePreview();renderSources()}
         else syncInfo("");
       }catch(e){syncInfo(kind+" · "+e.message,true)}
@@ -122,13 +132,34 @@ function renderSources(){
     };
     pick.onclick=()=>choose("pick");
     const actions=document.createElement("div");actions.className="source-pickers";
-    if(kind!=="PO"){
+    actions.append(pick);
+    if(src.Path&&(!src.Files||src.Selected)){
+      const add=document.createElement("button");add.className="button";add.id="append-"+kind;add.textContent="+ Thêm file";add.onclick=()=>choose("append");actions.append(add);
+    }
+    {
       const folder=document.createElement("button");folder.className="button";
-      folder.id="folder-"+kind;folder.textContent=src.Files?"Đổi thư mục":"Chọn thư mục";
+      folder.id="folder-"+kind;folder.textContent=src.Files&&!src.Selected?"Đổi thư mục":"Chọn thư mục";
       folder.onclick=()=>choose("folder");actions.append(folder);
     }
-    actions.append(pick);row.append(name,file,select,actions);list.append(row);
+    row.append(name,file,select,actions);list.append(row);
   }
+  const me=preview?.sources.ME56||draftSources.ME56;
+  const box=document.createElement("div");box.className="src-row";
+  box.innerHTML='<div><b class="src-name">ME56</b><small>PR · Tùy chọn</small></div><div class="src-file"></div><small></small><div class="source-pickers"><button type="button" class="button" id="me56-pick">Chọn TXT</button><button type="button" class="button" id="me56-clear">Bỏ chọn</button></div>';
+  box.children[1].textContent=me?.Path||"Chọn ME56.txt để tự điền PR";
+  box.children[2].textContent=me?fmt(me.Count)+" dòng":"";
+  list.append(box);
+  id("me56-clear").hidden=!me;
+  async function selectMe(clear){
+    invalidatePreview();sourceControls(true);
+    try{
+      const next=await native("me56",{clear:clear?"yes":"no"});
+      if(next){if(clear)delete draftSources.ME56;else draftSources.ME56=next;}
+    }catch(e){syncInfo(e.message,true)}
+    finally{renderSources();sourceControls(false)}
+  }
+  id("me56-pick").onclick=()=>selectMe(false);
+  id("me56-clear").onclick=()=>selectMe(true);
 }
 async function openSources(){
   if(currentUser?.role!=="admin"||state.loading)return;
@@ -180,30 +211,39 @@ id("sync-data").onclick=async()=>{
       const empty=sourceKinds.filter(k=>!mapping[k].length);
       preview={sheets:batch.sheets,sources:batch.sources,mapping};
       renderSources();
+      for(const key of sourceKinds){
+        const stat=document.createElement("b");stat.className="preview-count";stat.textContent=key+"  "+fmt(mapping[key].length)+" dòng";
+        id("po-preview").append(stat);
+      }
       const missing=mapping.Request.filter(r=>!r[0]).length;
       const panel=id("po-preview");
       let writing=false;
       for(const c of batch.changes){
-        if(!c.add&&!c.rows.length&&!c.ambiguous)continue;
+        if(!c.add&&!c.rows.length&&!c.ambiguous&&!c.pr.length&&!c.conflicts.length)continue;
         const box=document.createElement("details"),label=document.createElement("summary");
-        label.textContent=c.file+" · "+(c.add?"Thêm cột PO No. · ":"")+c.rows.length+" PO tự điền · "+c.ambiguous+" dòng trùng ngày cần kiểm tra";
+        label.textContent=c.file+" · "+(c.add?"Thêm cột PO No. · ":"")+c.rows.length+" PO · "+c.pr.length+" PR tự điền · "+c.conflicts.length+" cảnh báo · "+c.ambiguous+" dòng trùng ngày cần kiểm tra";
         label.style.cursor="pointer";box.append(label);
         for(const r of c.rows){
           const line=document.createElement("div");
           line.textContent="Dòng "+r.Row+" · SAP "+r.Sap+" ("+r.Requested+") → PO "+r.Po+" ("+r.Ordered+")";
           box.append(line);
         }
+        for(const r of c.pr.concat(c.conflicts)){
+          const line=document.createElement("div");
+          line.textContent=typeof r==="string"?r:"Dòng "+r.Row+" · SAP "+r.Sap+" · PO "+(r.Po||"—")+" → PR "+r.Pr;
+          box.append(line);
+        }
         panel.append(box);
-        if(c.add||c.rows.length)writing=true;
+        if(c.add||c.rows.length||c.pr.length)writing=true;
       }
       if(writing){
         const note=document.createElement("strong");
         note.textContent="Khi lưu, ứng dụng sẽ sửa file Request gốc và giữ bản cũ trong RequestSummary-Backups. Đóng file Excel trước khi lưu.";
         panel.append(note);
       }
-      const summary=(missing?fmt(missing)+" dòng chưa xác định được PO. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
+      const summary=(batch.sources.ME56?"ME56 · "+fmt(batch.changes.reduce((sum,c)=>sum+c.pr.length,0))+" PR sẽ điền. ":"")+(missing?fmt(missing)+" dòng chưa xác định được PO. ":"")+fmt(matched)+" / "+fmt(mapping.Request.length)+" yêu cầu khớp số PO và mã SAP. "+fmt(issues)+" dòng PO cần kiểm tra.";
       syncInfo(summary+(empty.length?" Chú ý, nguồn chỉ có tiêu đề: "+empty.join(", ")+".":"")+" Chưa ghi vào cơ sở dữ liệu.",!!empty.length);
-      id("sync-data").textContent=writing?"Ghi PO vào Excel và lưu .db":"Lưu vào .db";
+      id("sync-data").textContent=writing?"Ghi PR/PO vào Excel và lưu .db":"Lưu vào .db";
     }else{
       syncInfo("Đang ghi dữ liệu…");
       await native("commit",{mapping:preview.mapping});
@@ -216,3 +256,26 @@ id("sync-data").onclick=async()=>{
     syncInfo(e.message,true);
   }finally{sourceControls(false)}
 };
+
+const layoutToggle=document.createElement("button");
+layoutToggle.className="button";layoutToggle.id="toggle-layout";
+layoutToggle.textContent="Thu gọn";layoutToggle.title="Ẩn thẻ tổng quan để xem thêm dòng";
+id("reload-btn").after(layoutToggle);
+layoutToggle.onclick=()=>{
+  const compact=document.body.classList.toggle("dense-view");
+  layoutToggle.textContent=compact?"Mở rộng":"Thu gọn";
+  layoutToggle.setAttribute("aria-pressed",String(compact));scheduleFixedHeaders();
+};
+document.addEventListener("keydown",e=>{
+  if(!currentUser||document.querySelector("dialog[open]")||!(e.ctrlKey&&e.key.toLowerCase()==="k"))return;
+  const input=id(activeReportTab==="po"?"search":activeReportTab==="request"?"request-search":"dash-search");
+  if(input){e.preventDefault();input.focus();input.select()}
+});
+for(const key of ["search","request-search","dash-search"])id(key).title="Tìm kiếm (Ctrl + K)";
+for(const body of [id("report-body"),id("request-body")]){
+  body.addEventListener("click",event=>{
+    const tr=event.target.closest("tr");if(!tr)return;
+    body.querySelectorAll(".row-selected").forEach(x=>x.classList.remove("row-selected"));
+    tr.classList.add("row-selected");
+  });
+}

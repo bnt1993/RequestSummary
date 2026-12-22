@@ -79,11 +79,50 @@
 </style>
 <dialog id="sources-modal" aria-labelledby="sources-title">
 <div class="source-pane">
-<h2 id="sources-title">Nguồn dữ liệu</h2>
-<p>PO dùng một file. GR và Request có thể chọn thư mục chứa các file .xlsx cùng cấu trúc. Không quét thư mục con. Mỗi lần đồng bộ sẽ thay toàn bộ dữ liệu báo cáo đã lưu.</p>
+<span id="ready-count"></span><h2 id="sources-title">Nguồn dữ liệu</h2>
+<p>Giữ Ctrl hoặc Shift để chọn nhiều file .xlsx cùng cấu trúc. Chọn thư mục để tự quét file mới khi đồng bộ. Lưu sẽ thay toàn bộ dữ liệu báo cáo.</p>
 <div id="sources-list"></div>
 <div class="db-info"><b id="db-location"></b><small id="db-time"></small></div>
 <div id="po-preview" style="max-height:175px;overflow:auto;line-height:1.7;font-size:13px;overflow-wrap:anywhere"></div>
 <div id="sync-info" role="status"></div>
 <div class="src-actions"><button id="source-cancel" class="button">Đóng</button><button id="sync-data" class="button primary">Đối chiếu và lưu vào .db</button></div>
 </div></dialog>
+
+<style>
+body{background:#f3f5fa;color:#1d2c43;font-family:"Segoe UI",Arial,sans-serif}
+.page .topbar{background:#fff;border:1px solid #dfe5ef;border-radius:14px;padding:11px 16px;box-shadow:0 3px 12px #182d5210;gap:12px}
+.page .brand-icon{background:linear-gradient(135deg,#6653ca,#2d67bd);color:white;width:38px;height:38px}
+.page .brand-wordmark strong{font-size:16px;letter-spacing:-.4px;color:#212947}
+.page .brand-wordmark small{font-size:9px;letter-spacing:1px}
+.page .top-actions{gap:6px;flex-wrap:wrap}
+.page .top-actions .button{font-size:12px;min-height:33px;padding:7px 11px}
+.page #upload-btn,.page .button.primary,#sources-modal .primary{background:#4b52b7;color:white;border-color:#4149ab}
+.page .report-tabs{background:transparent;gap:6px;padding:4px 0;border-radius:0;border:0;box-shadow:none}
+.page .report-tab{padding:10px 16px;font-size:13px;color:#50617d}
+.page .report-tab.active{background:#202f53;color:white;box-shadow:0 3px 8px #16295720}
+.page .report-tab.active .tab-count{color:#dae6ff}
+.page .kpi,.page .panel{box-shadow:0 2px 6px #1f366008;border-color:#dfe5ef}
+.page .kpi{border-left:4px solid #5268c9}
+.page .kpi:nth-child(2){border-left-color:#dd943a}.page .kpi:nth-child(3){border-left-color:#da6170}.page .kpi:nth-child(4){border-left-color:#169682}
+.page .table-scroller tbody tr.row-selected td{background:#e6edff!important;box-shadow:inset 0 -1px #aec1ef}
+.page .table-scroller tbody tr.row-selected td:first-child{border-left:3px solid #565bc1}
+.dense-view .page .kpis,.dense-view .page .source-strip{display:none!important}
+.dense-view .page tbody td{padding-block:5px!important}
+#sources-modal{width:min(940px,96vw);background:#f5f7fb}
+#sources-modal .source-pane{padding:22px 25px}
+#ready-count{float:right;background:#e3e8ff;color:#4044a3;padding:7px 13px;border-radius:22px;font-size:13px;font-weight:600}
+#sources-modal .src-row{background:white;border-radius:12px;margin:10px 0;padding:12px 15px;border:1px solid #dde3ef;grid-template-columns:96px minmax(0,1fr) 170px 132px}
+#sources-modal .src-name{color:#354eae}#sources-modal [data-kind=GR] .src-name{color:#047768}#sources-modal [data-kind=Request] .src-name{color:#7545a8}
+#sources-modal .src-file{font-size:13px;font-weight:600}
+#sources-modal .file-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:400;padding:4px;border-top:1px solid #ebeff6;color:#314462}
+#sources-modal .remove-source{font-size:19px;cursor:pointer;border:0;border-radius:6px;background:#f2f4f9;color:#566888;padding:0 8px}
+#sources-modal .remove-source:hover{background:#ffe2e5;color:#ad213d}
+#sources-modal .source-pickers button{min-height:29px;padding:5px 8px}
+#sources-modal .source-pickers button:first-child{background:#edf0ff;color:#3d4bae;border-color:#d4dafa}
+#sources-modal .db-info{background:#e9eff6;margin:12px 0;padding:10px 14px}
+#sources-modal .src-actions{position:sticky;bottom:0;background:#f5f7fb;padding:12px 0;border-top:1px solid #dce3ef}
+#sources-modal .preview-count{display:inline-block;margin:4px 10px 8px 0;background:#e4eeff;color:#2c4796;padding:5px 11px;border-radius:8px}
+#sources-modal #po-preview details{margin:4px 0}
+#sources-modal button:disabled{opacity:.5}
+#sources-modal #sync-info{margin-top:8px}
+</style>

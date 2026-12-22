@@ -982,7 +982,7 @@
       <div class="filter-heading"><div><div class="section-eyebrow">ĐỐI CHIẾU NGUỒN DỮ LIỆU</div>
         <h2>Báo cáo yêu cầu vật tư</h2></div>
         <button type="button" class="ghost-link" id="request-clear">Xóa bộ lọc</button></div>
-      <div class="field search"><label for="request-search">Mã SAP, PO, tên vật tư, ghi chú</label>
+      <div class="field search"><label for="request-search">Mã SAP, PR, PO, tên vật tư, ghi chú</label>
         <input id="request-search" type="search" autocomplete="off" placeholder="Nhập mã hoặc dán danh sách từ Excel…"></div>
       <div class="field"><label for="request-status">Trạng thái Request</label>
         <select id="request-status"><option value="">Tất cả</option>
@@ -1030,7 +1030,7 @@
             <th><button data-rsort="description">Tên vật tư <span>↕</span></button></th>
             <th><button data-rsort="qty">SL yêu cầu <span>↕</span></button></th>
             <th><button data-rsort="status">Trạng thái YC <span>↕</span></button></th>
-            <th><button data-rsort="po">Số PO <span>↕</span></button></th>
+            <th><button data-rsort="pr">PR <span>↕</span></button></th><th><button data-rsort="po">Số PO <span>↕</span></button></th>
             <th><button data-rsort="orderedDate">Ngày đặt PO <span>↕</span></button></th>
             <th><button data-rsort="poQty">SL PO <span>↕</span></button></th>
             <th><button data-rsort="grQty">SL nhập GR <span>↕</span></button></th>
@@ -1063,7 +1063,7 @@
         <button type="button" class="button primary" id="dash-export" data-permission="export">↓ Xuất Excel theo bộ lọc</button></div>
     </div>
     <section class="panel dash-filters" aria-label="Bộ lọc dashboard yêu cầu">
-      <div class="field"><label for="dash-search">Mã SAP, PO, tên vật tư, ghi chú</label><input type="search" id="dash-search" placeholder="Nhập mã hoặc dán danh sách từ Excel…"></div>
+      <div class="field"><label for="dash-search">Mã SAP, PR, PO, tên vật tư, ghi chú</label><input type="search" id="dash-search" placeholder="Nhập mã hoặc dán danh sách từ Excel…"></div>
       <div class="field"><label for="dash-year">Năm yêu cầu</label><select id="dash-year"><option value="">Tất cả năm</option></select></div>
       <div class="field"><label for="dash-week">Tuần yêu cầu</label><select id="dash-week"><option value="">Tất cả tuần</option></select></div>
       <div class="field"><label for="dash-status">Trạng thái yêu cầu</label><select id="dash-status"><option value="">Tất cả</option></select></div>
@@ -1091,7 +1091,7 @@
     <section class="panel dash-detail-panel">
       <div class="dash-chart-head"><div><h2>Chi tiết theo bộ lọc</h2><p id="dash-detail-summary">Nhấp đúp hoặc nhấn Enter để xem đối chiếu.</p></div><div class="dash-chart-controls"><label for="dash-sort">Sắp xếp</label><select id="dash-sort"><option value="amount">Giá trị cao nhất</option><option value="date">Ngày mới nhất</option><option value="week">Tuần mới nhất</option><option value="sap">Mã SAP</option></select></div></div>
       <div class="dash-detail-scroll" id="dash-detail-scroll" tabindex="0" role="region" aria-label="Chi tiết yêu cầu dashboard có thể cuộn">
-        <table class="dash-detail-table"><thead><tr><th>Tuần</th><th>Mã SAP</th><th>Tên vật tư</th><th>Trạng thái</th><th>Giá trị EUR</th><th>Số PO</th><th>Kết quả đối chiếu</th></tr></thead><tbody id="dash-detail-body"></tbody></table>
+        <table class="dash-detail-table"><thead><tr><th>Tuần</th><th>Mã SAP</th><th>Tên vật tư</th><th>Trạng thái</th><th>Giá trị EUR</th><th>PR</th><th>Số PO</th><th>Kết quả đối chiếu</th></tr></thead><tbody id="dash-detail-body"></tbody></table>
       </div><div class="table-footer"><span id="dash-page-info"></span><div class="pager"><button type="button" id="dash-prev">‹ Trước</button><button type="button" id="dash-next">Sau ›</button></div></div>
     </section>
     <p class="footnote">Giá trị EUR là giá trị yêu cầu trong sheet Request, không phải giá trị GR hoặc chi phí thực tế. Không cộng lặp số lượng PO/GR qua nhiều yêu cầu cùng PO + SAP. Done có thể chỉ mới nhập một phần; xem biểu đồ đối chiếu để biết đã nhận đủ.</p>
@@ -1230,7 +1230,7 @@ const english={
   "Bộ lọc yêu cầu":"Request filters",
   "ĐỐI CHIẾU NGUỒN DỮ LIỆU":"SOURCE RECONCILIATION",
   "Báo cáo yêu cầu vật tư":"Material request report",
-  "Mã SAP, PO, tên vật tư, ghi chú":"SAP code, PO, material name or note",
+  "Mã SAP, PR, PO, tên vật tư, ghi chú":"SAP code, PR, PO, material name or note",
   "Trạng thái Request":"Request status",
   "Tất cả":"All",
   "Kết quả đối chiếu":"Match result",
@@ -2028,7 +2028,7 @@ function reportFresh(){
 // A Request is only linked to a PO when the exact PO number AND SAP material
 // match. Rows without PO No. remain unverified rather than guessed by SAP.
 const REQUEST_COLUMNS={
-  file:["File Name"],rowNo:["No"],group:["Purchasing Group"],
+  pr:["PR No.","PR","PR Number","Purchase Requisition","Purchase Requisition Number","Purch. Req.","BANFN","Mã PR","Số PR"],file:["File Name"],rowNo:["No"],group:["Purchasing Group"],
   sap:["SAP No","SAP Number","Material"],date:["Requested date","Request date"],
   description:["Description"],stock:["Stock"],reorder:["Reorder Point"],
   lot:["Lot size of reorder"],qty:["Qty need to order","Required Qty"],
@@ -2119,7 +2119,7 @@ function buildRequestReport(source,poRows,opts={}){
       unitMismatch?"unit-mismatch":invalidGR?"data-invalid":negativeGR?"negative":
       grQty<=0?"no-gr":grQty<poQty-1e-8?"partial":"complete";
     const r={
-      index:i-1,file:String(c("file")).trim(),week:requestWeekFromFile(c("file")),rowNo:String(c("rowNo")).trim(),
+      index:i-1,pr:normalizeCode(c("pr")),file:String(c("file")).trim(),week:requestWeekFromFile(c("file")),rowNo:String(c("rowNo")).trim(),
       group:String(c("group")).trim(),sap,po,date:excelDate(c("date")),
       orderedDate:excelDate(c("orderedDate")),
       description:String(c("description")).trim(),status:String(c("status")).trim(),
@@ -2138,7 +2138,7 @@ function buildRequestReport(source,poRows,opts={}){
     if(r.po){
       r.status=["partial","complete"].includes(r.link)?"Done":r.link==="no-gr"?"Waiting for GR":"Cần kiểm tra";
     }
-    r.searchText=foldText([r.sap,r.po,r.description,r.note,r.supplier,r.file,r.week,r.group,
+    r.searchText=foldText([r.sap,r.pr,r.po,r.description,r.note,r.supplier,r.file,r.week,r.group,
       r.status,r.sourceStatus,r.hall,r.weekLabel].join(" "));
     rows.push(r);
   }
@@ -2540,7 +2540,7 @@ function requestRowDOM(r){
   const st=document.createElement("span");
   st.className="tag "+requestStatusClass(r.status);
   st.textContent=translateLabel(r.status)||"—";status.appendChild(st);
-  td(tr,r.po||"—",r.po?"sap":"empty");
+  td(tr,r.pr||"—","sap");td(tr,r.po||"—",r.po?"sap":"empty");
   td(tr,displayDate(r.orderedDate));
   td(tr,fmt(r.poQty),"number");
   td(tr,fmt(r.grQty),"number");
@@ -2612,7 +2612,7 @@ function showRequestDetails(row){
   const props=[
     [translateLabel("File nguồn"),row.file],[translateLabel("Tuần"),displayRequestWeek(row)],[translateLabel("STT trong file"),row.rowNo],
     [translateLabel("Ngày yêu cầu"),displayDate(row.date)],[translateLabel("Ngày đặt PO"),displayDate(row.orderedDate)],
-    [translateLabel("Mã SAP"),row.sap],[translateLabel("Mô tả"),row.description],
+    [translateLabel("Mã SAP"),row.sap],["PR",row.pr||"—"],[translateLabel("Mô tả"),row.description],
     [translateLabel("Số lượng yêu cầu"),fmt(row.qty)+" "+row.unit],
     [translateLabel("Tồn kho khi yêu cầu"),fmt(row.stock)],[translateLabel("Điểm đặt hàng"),fmt(row.reorder)],
     [translateLabel("Lô đặt hàng"),fmt(row.lot)],[translateLabel("Giá (EUR)"),fmt(row.price)],
@@ -2651,7 +2651,7 @@ function requestXlsx(rows,{deriveValues=false}={}){
     "Hall",translateLabel("Trạng thái Request"),translateLabel("Số PO"),translateLabel("Ngày đặt PO"),translateLabel("SL PO"),translateLabel("SL GR"),
     translateLabel("% nhập/PO"),translateLabel("Kết quả đối chiếu"),translateLabel("Phụ trách"),translateLabel("Đơn giá EUR"),translateLabel("Giá trị EUR"),
     translateLabel("Tồn tại lúc yêu cầu"),translateLabel("Điểm đặt hàng"),translateLabel("Lô đặt hàng"),translateLabel("Loại đặt"),
-    translateLabel("Ghi chú"),translateLabel("File nguồn"),translateLabel("STT dòng"),translateLabel("Nhóm mua hàng"),translateLabel("Trạng thái gốc trong nguồn")];
+    translateLabel("Ghi chú"),translateLabel("File nguồn"),translateLabel("STT dòng"),translateLabel("Nhóm mua hàng"),translateLabel("Trạng thái gốc trong nguồn"),"PR No."];
   if(deriveValues)cols.push(translateLabel("Cách tính giá trị EUR"));
   const grid=[cols,...rows.map(r=>[displayRequestWeek(r),xlsxDate(r.date),r.sap,r.description,r.qty,r.unit,
     r.hall,translateLabel(r.status),r.po,xlsxDate(r.orderedDate),
@@ -2661,7 +2661,7 @@ function requestXlsx(rows,{deriveValues=false}={}){
     translateLabel(REQUEST_LINK_LABELS[r.link]||r.link),r.supplier,
     Number.isFinite(r.price)?r.price:null,deriveValues?requestValue(r).value:Number.isFinite(r.amount)?r.amount:null,
     Number.isFinite(r.stock)?r.stock:null,Number.isFinite(r.reorder)?r.reorder:null,
-    Number.isFinite(r.lot)?r.lot:null,r.orderType,r.note,r.file,r.rowNo,r.group,r.sourceStatus,
+    Number.isFinite(r.lot)?r.lot:null,r.orderType,r.note,r.file,r.rowNo,r.group,r.sourceStatus,r.pr,
     ...(deriveValues?[requestValue(r).value===null?translateLabel("Chưa xác định"):requestValue(r).derived?translateLabel("Đơn giá × SL yêu cầu"):"Data.xlsm / Amount(EUR)"]:[])])];
   const last=colName(cols.length-1);
   const sheet='<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'+
@@ -2788,7 +2788,7 @@ function dashboardDetails(){
     const tr=dashNode("tr");tr.tabIndex=0;tr.dataset.requestIndex=String(row.index);tr.setAttribute("aria-label",translateLabel("Chi tiết yêu cầu ")+row.sap);
     td(tr,displayRequestWeek(row));td(tr,row.sap||"—","sap");td(tr,row.description||"—","desc",row.description);
     const cell=td(tr,"");cell.appendChild(dashNode("span","tag "+requestStatusClass(row.status),translateLabel(row.status)||"—"));
-    td(tr,moneyText(requestValue(row).value),"number");td(tr,row.po||"—");td(tr,translateLabel(REQUEST_LINK_LABELS[row.link]||row.link));fragment.appendChild(tr);
+    td(tr,moneyText(requestValue(row).value),"number");td(tr,row.pr||"—");td(tr,row.po||"—");td(tr,translateLabel(REQUEST_LINK_LABELS[row.link]||row.link));fragment.appendChild(tr);
   }
   if(!rows.length){const tr=dashNode("tr"),cell=td(tr,translateLabel("Không có yêu cầu phù hợp."));cell.colSpan=7;fragment.appendChild(tr)}
   body.replaceChildren(fragment);dashId("page-info").textContent=rows.length?fmt(start+1)+"–"+fmt(Math.min(start+dashboardState.size,rows.length))+" / "+fmt(rows.length)+translateLabel(" yêu cầu"):translateLabel("0 yêu cầu");

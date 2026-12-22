@@ -19,12 +19,13 @@ static class SelfTest
         const string pack="http://schemas.openxmlformats.org/package/2006/relationships";
         string[] names=["PO","GR","Request"];
         string[][] sets=[
-            ["Pur. Doc.|Item|Material|PO Quantity|OUn|Doc. Date|Short Text","4800000211|10|123|8|EA|2026-10-10|Vòng bi","4500000211|10|123|2|EA|2026-11-11|Vòng bi"],
+            ["Pur. Doc.|Item|Material|PO Quantity|OUn|Doc. Date|Short Text|Purchase Requisition","4800000211|10|123|8|EA|2026-10-10|Vòng bi|001235","4500000211|10|123|2|EA|2026-11-11|Vòng bi"],
             ["Purchase order|Item|Material|Movement Type|Quantity|Unit|Posting Date","4800000211|10|123|101|6|EA|2026-10-11","4800000211|10|123|102|1|EA|2026-10-12"],
             ["SAP No|Requested date|Qty need to order|Status|PO No.|Unit|Description|File Name|Amount(EUR)","123|2026-10-01|8|Done|4800000211|EA|Vòng bi|Test_WK40.xlsx|40"]
         ];
         if(only==3&&path.Contains("WK32"))sets[2]=[sets[2][0].Replace("|PO No.",""),sets[2][1].Replace("|4800000211","")];
         if(only==2)sets[1]=[sets[1][0],sets[1][path.Contains("2025")?1:2]];
+        if(only==3&&path.Contains("WK48"))sets[2][1]=sets[2][1].Replace("4800000211","4500000211");
         string sheets="",refs="",types="";
         for(int i=1;i<=3;i++) {
             if(only!=0 && only!=i)continue;
@@ -44,6 +45,27 @@ static class SelfTest
     public static string FileFor(string root,string kind) => Path.Combine(root,kind,"Excel "+kind+".xlsx");
     public static void Prepare(string root, LocalData data)
     {
+        File.WriteAllText(Path.Combine(root,"ME56.txt"),"""
+            |  Requisn    Item     Requested Qty   Un  Deliv. Date |
+            |  S C R OTy. I A      Ordered Qty     Un  Release Date |
+            |X 123       Vong bi |
+            |  001235   00010           8 EA D 15.10.2026 |
+            |  N B   NB                    02.10.2026 |
+            |  Last PO 9999999999 |
+            """);
+        var fixture=Environment.GetEnvironmentVariable("ME56_FIXTURE");
+        if(!string.IsNullOrEmpty(fixture)){
+            var inputs=new Dictionary<string,Source>{
+                ["PO"]=ExcelSources.Inspect(Path.Combine(fixture,"PO.xlsx"),"PO"),
+                ["GR"]=ExcelSources.Inspect(Path.Combine(fixture,"Material document list.xlsx"),"GR"),
+                ["Request"]=ExcelSources.Inspect(Directory.GetFiles(fixture,"*WK48.xlsx").Single(),"Request"),
+                ["ME56"]=Me56.Inspect(Path.Combine(fixture,"ME56.txt"))
+            };
+            var actual=ExcelSources.Stage(inputs,inputs.ToDictionary(k=>k.Key,k=>k.Value.Sheet==""?k.Value.Options.First():k.Value.Sheet));
+            Log($"ME56 {actual.Entries.Count}, distinct {actual.Entries.Select(x=>x.Pr).Distinct().Count()}, WK48 {actual.Sheets["Request"].Count-1}, filled {actual.Plans.Single().PrChanges.Count}, flags {actual.Plans.Single().Conflicts.Count}");
+            if(actual.Entries.Count!=188||actual.Entries.Select(x=>x.Pr).Distinct().Count()!=177||actual.Sheets["Request"].Count!=19||actual.Plans.Single().PrChanges.Count!=0||actual.Plans.Single().Conflicts.Count!=18)throw new Exception("ME56 real file regression");
+            Log("PASS ME56 real export and WK48 no false assignment");
+        }
         var legacy=Path.Combine(root,"all.xlsx");
         Sample(legacy);
         var old=ExcelSources.Kinds.ToDictionary(k=>k,k=>new Source(legacy,k,[k]));
@@ -108,38 +130,81 @@ static class SelfTest
         await Run("document.querySelector('#upload-btn').click()");
         await Wait("document.querySelector('#pick-PO') && !document.querySelector('#pick-PO').disabled","Source manager");
         foreach(var kind in ExcelSources.Kinds) {
-            string prefix=kind=="PO"?"pick":"folder";
+            string prefix=kind=="GR"?"folder":"pick";
             string selected=kind=="PO"?"Sheet1":ExcelSources.Auto;
             await Run($"document.querySelector('#{prefix}-{kind}').click()");
             await Wait($"document.querySelector('#sheet-{kind}').value==='{selected}' && !document.querySelector('#pick-{kind}').disabled",kind+" single-sheet auto selection");
         }
+        await Wait("document.querySelectorAll('#path-Request .remove-source').length===2","Multi-file selection");
+        await Run("document.querySelectorAll('#path-Request .remove-source')[1].click()");
+        await Wait("!document.querySelector('#append-Request').disabled && document.querySelector('#sheet-Request').value==='Sheet1'","Remove one file");
+        await Run("document.querySelector('#append-Request').click()");
+        await Wait("document.querySelectorAll('#path-Request .remove-source').length===2 && !document.querySelector('#sync-data').disabled","Append and ignore repeated paths");
+        await Run("document.querySelector('#me56-pick').click()");
+        await Wait("!document.querySelector('#me56-clear').hidden && !document.querySelector('#sync-data').disabled","Select ME56 text export");
         await Run("document.querySelector('#sync-data').click()");
-        await Wait("document.querySelector('#sync-data').textContent==='Ghi PO vào Excel và lưu .db'","Preview");
+        await Wait("document.querySelector('#sync-data').textContent==='Ghi PR/PO vào Excel và lưu .db'","Preview");
         var dbPath=Path.Combine(root,"RequestSummary.db");
         if(File.Exists(dbPath)) throw new Exception("Wrote without confirmation");
         await Run("document.querySelector('#sync-data').click()");
         await Wait("document.querySelectorAll('#report-body tr[data-report-row]').length===1 && POGR.getRequestState().rows[0].grQty===5 && POGR.getRequestState().rows[0].link==='partial' && !document.querySelector('#upload-btn').disabled","PO prefix filter, 101/102 and Request link");
-        await Run("document.querySelector('#tab-request-dashboard').click()");
+        await Run("document.querySelector('#toggle-layout').click(); document.querySelector('#report-body tr').click()");
+        await Wait("document.querySelector('#report-body .row-selected') && getComputedStyle(document.querySelector('#po-gr-panel .kpis')).display==='none'","Compact view and row highlight");
+        await Run("document.querySelector('#toggle-layout').click();document.querySelector('#tab-request-dashboard').click()");
         await Wait("document.querySelector('#dash-detail-body tr')","Dashboard");
         var reader=new LocalData(root);
         reader.SignIn("login","test-offline-1");
         var store=new ReportStore(root,reader);
         var sources=store.Sources();
-        if(sources.Values.Select(s=>s.Path).Distinct().Count()!=3)throw new Exception("Missing persisted paths");
+        if(!store.Prior().Contains(("123","001235")))throw new Exception("ME56 missing PR history");
+        Log("PASS ME56 persisted SAP and PR");
+        if(sources.Values.Select(s=>s.Path).Distinct().Count()!=4)throw new Exception("Missing persisted paths");
         void CheckDatabase() {
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
             db.Open();
             using var cmd=db.CreateCommand();
-            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=2 AND (SELECT COUNT(*) FROM sources)=3";
+            cmd.CommandText="SELECT (SELECT COUNT(*) FROM PO)=2 AND (SELECT COUNT(*) FROM GR)=2 AND (SELECT COUNT(*) FROM Request WHERE match_status='partial' AND received=5 AND ordered=8)=1 AND (SELECT COUNT(*) FROM sources)=3";
             if(Convert.ToInt32(cmd.ExecuteScalar())!=1)throw new Exception("SQLite snapshot mismatch");
         }
         CheckDatabase();
         Log("PASS SQLite relational tables and saved mappings");
         await Wait("POGR.getRequestState().rows.map(x=>x.week).join(',')==='WK32,WK48'","Actual weekly filenames");
         var choices=sources.ToDictionary(pair=>pair.Key,pair=>pair.Value.Sheet);
+        if(sources["Request"].Selected?.Length!=2)throw new Exception("Lost selection");
+        var requestCopy=Path.Combine(root,"pending-WK32.xlsx");
+        Sample(requestCopy,3);
+        var pending=new Dictionary<string,Source>(sources);
+        pending["Request"]=ExcelSources.Inspect(requestCopy,"Request");
+        var pick=pending.ToDictionary(p=>p.Key,p=>p.Value.Sheet);
+        var blocked=ExcelSources.Stage(pending,pick,store.Prior());
+        if(blocked.Plans.Any(p=>p.PrChanges.Count!=0||p.Changes.Count!=0))throw new Exception("Reused historical PR");
+        Log("PASS previously assigned SAP + PR blocked with old week removed");
+        var temporary=Path.Combine(root,"pending.txt");
+        var export=File.ReadAllText(sources["ME56"].Path).Replace("001235","009876");
+        File.WriteAllText(temporary,export+Environment.NewLine+export.Replace("009876","009877"));
+        pending["ME56"]=Me56.Inspect(temporary);
+        var tied=ExcelSources.Stage(pending,pick);
+        if(tied.Plans.Single().PrChanges.Count!=0||tied.Plans.Single().Conflicts.Count==0)throw new Exception("ME56 tie");
+        Log("PASS ME56 same-day alternatives flagged");
+        File.WriteAllText(temporary,export);
+        var solo=ExcelSources.Stage(pending,pick);
+        var edit=solo.Plans.Single();
+        if(edit.PrChanges.Single().Pr!="009876"||edit.Changes.Count!=0)throw new Exception("ME56 without PO");
+        AutoPO.Patch(requestCopy,edit);
+        var saved=ExcelSources.Stage(pending,pick,verify:true).Sheets["Request"];
+        if(AutoPO.Cell(saved[1],Array.FindIndex(saved[0],ExcelSources.IsPR))!="009876"||AutoPO.Cell(saved[1],Array.FindIndex(saved[0],ExcelSources.IsPO))!="")throw new Exception("PR only readback");
+        Log("PASS ME56 PR written to Excel before PO with Last PO ignored");
+        var extra=Path.Combine(root,"extra.xlsx");
+        Sample(extra,1);
+        var multi=new Dictionary<string,Source>(sources);
+        multi["PO"]=ExcelSources.SelectFiles([FileFor(root,"PO"),extra,extra],"PO");
+        var checkedBatch=ExcelSources.Stage(multi,choices);
+        if(checkedBatch.Sheets["PO"].Count!=5)throw new Exception("Multi PO");
+        Log("PASS PO files from two directories and persisted Request list");
         var staged=ExcelSources.Stage(sources,choices);
         if(staged.Plans.Any(p=>p.Add||p.Changes.Count!=0)||Directory.GetFiles(Path.Combine(root,"Request","RequestSummary-Backups"),"*.xlsx",SearchOption.AllDirectories).Length!=1)throw new Exception("Unexpected PO changes on second scan");
         Log("PASS nearest subsequent PO written into missing column, backup and idempotent rescan");
+        await Wait("POGR.getRequestState().rows[0].pr==='001235'","PR written and reloaded with leading zeros");
         var probe=new ImportBatch(new(),new(){
             ["PO"]=[["Material","Purchase Order","Document Date"],["A","same","2026-01-01"],["A","near","2026-01-02"],["A","far","2026-02-01"],["B","X","2026-01-02"],["B","Y","2026-01-02"]],
             ["Request"]=[["SAP No","Requested date","PO No."],["A","2026-01-01",""],["B","2026-01-01",""],["A","2026-01-01","manual"]]
@@ -148,6 +213,14 @@ static class SelfTest
         AutoPO.Match(probe);
         if(probe.Plans[0].Changes.Single().Po!="near"||probe.Plans[0].Ambiguous!=1||!Equals(probe.Sheets["Request"][3][2],"manual"))throw new Exception("Date selection");
         Log("PASS same-day exclusion, tied dates and manual PO preservation");
+        var byPr=new ImportBatch(new(),new(){
+            ["PO"]=[["Material","Purchase Order","Document Date","Purchase Requisition"],["A","wrong","2026-01-02","1"],["A","right","2026-01-04","2"]],
+            ["Request"]=[["SAP No","Requested date","PO No.","PR No."],["A","2026-01-01","","2"],["A","2026-01-01","","2"],["A","2026-01-01","","3"]]
+        },"");
+        byPr.Plans.Add(new EditPlan("","",[1,2,3,4],2));
+        AutoPO.Match(byPr);
+        if(byPr.Plans.Single().Changes.Single().Po!="right")throw new Exception("PR priority");
+        Log("PASS PR priority, no mismatched fallback and no duplicate assignment");
         var invalid=JsonSerializer.Deserialize<JsonElement>("""{"PO":[["1","","","","","",0,0,0,""],["2","","","","","",0,0,0,""]],"GR":[],"Request":[]}""");
         try { store.Save(staged,invalid); throw new Exception("Accepted incomplete GR"); }
         catch(InvalidDataException e) when(e.Message.Contains("GR")) {}
@@ -159,7 +232,7 @@ static class SelfTest
         File.WriteAllText(Path.Combine(root,"GR","new.xlsx"),"bad");
         try {ExcelSources.CheckUnchanged(again);throw new Exception("Missed new file");} catch(IOException){}
         Log("PASS changed file list detected before commit");
-        foreach(var src in sources.Values)if(src.Files!=null)Directory.Delete(src.Path,true);else File.Delete(src.Path);
+        foreach(var src in sources.Values)if(src.Selected!=null){foreach(var p in src.Selected)File.Delete(p);}else if(src.Files!=null)Directory.Delete(src.Path,true);else File.Delete(src.Path);
         await Run("document.querySelector('#upload-btn').click()");
         await Wait("document.querySelector('#sync-data').disabled===false && document.querySelector('#sources-modal').open && document.querySelector('#sheet-Request').value==='(Tự chọn sheet)'","Reload source paths");
         await Run("document.querySelector('#sync-data').click()");

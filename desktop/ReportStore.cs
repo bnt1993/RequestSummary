@@ -22,6 +22,19 @@ sealed class ReportStore(string directory, LocalData account)
         ["GR"]="po_no TEXT,item TEXT,sap TEXT,movement TEXT,quantity REAL,unit TEXT,posting_date TEXT,document TEXT,document_item TEXT",
         ["Request"]="po_no TEXT,sap TEXT,description TEXT,requested_date TEXT,requested REAL,unit TEXT,ordered REAL,received REAL,status TEXT,match_status TEXT"
     };
+    public HashSet<(string,string)> Prior(){
+        account.RequireAdmin();
+        var result=new HashSet<(string,string)>();
+        if(!File.Exists(Location))return result;
+        using var db=Open(false);
+        using var cmd=db.CreateCommand();
+        cmd.CommandText="SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pr_used'";
+        if(Convert.ToInt32(cmd.ExecuteScalar())==0)return result;
+        cmd.CommandText="SELECT sap,pr FROM pr_used";
+        using var reader=cmd.ExecuteReader();
+        while(reader.Read())result.Add((reader.GetString(0),reader.GetString(1)));
+        return result;
+    }
     public Dictionary<string,Source> Sources()
     {
         account.RequireAdmin();
@@ -32,6 +45,11 @@ sealed class ReportStore(string directory, LocalData account)
         using var cmd=db.CreateCommand();
         cmd.CommandText="PRAGMA user_version";
         if (Convert.ToInt32(cmd.ExecuteScalar())==0) return sources;
+        cmd.CommandText="SELECT count(*) FROM sqlite_master WHERE type='table' AND name='pr_config'";
+        if(Convert.ToInt32(cmd.ExecuteScalar())!=0){
+            cmd.CommandText="SELECT source FROM pr_config LIMIT 1";
+            if(cmd.ExecuteScalar() is string json)sources["ME56"]=JsonSerializer.Deserialize<Source>(json)!;
+        }
         cmd.CommandText="SELECT kind,origin FROM sources";
         using var reader=cmd.ExecuteReader();
         while(reader.Read()) sources[reader.GetString(0)]=JsonSerializer.Deserialize<Source>(reader.GetString(1))!;
@@ -97,6 +115,7 @@ sealed class ReportStore(string directory, LocalData account)
           CREATE INDEX IF NOT EXISTS request_match ON Request(po_no,sap);
           """;
         cmd.ExecuteNonQuery();
+        Me56.Save(cmd,batch);
         ExcelSources.CheckUnchanged(batch);
         tx.Commit();
     }

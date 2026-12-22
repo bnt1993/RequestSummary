@@ -132,6 +132,23 @@ sealed class MainWindow : Form
                     draft = await Task.Run(store.Sources);
                     result = new { sources=draft, location=store.Location };
                     break;
+                case "me56":{
+                    data.RequireAdmin();
+                    if(draft==null)throw new InvalidOperationException("Cần chọn lại nguồn.");
+                    candidate=null;
+                    if(Value("clear")=="yes"){draft.Remove("ME56");result=true;break;}
+                    string txtPath;
+                    if(test)txtPath=Path.Combine(workspace,"ME56.txt");
+                    else{
+                        using var meDialog=new OpenFileDialog{Filter="ME56 (*.txt)|*.txt",Title="Chọn file xuất từ ME56"};
+                        if(meDialog.ShowDialog(this)!=DialogResult.OK){result=false;break;}
+                        txtPath=meDialog.FileName;
+                    }
+                    result=draft["ME56"]=await Task.Run(()=>Me56.Inspect(txtPath));
+                    break;
+                }
+                case "append":
+                case "remove":
                 case "folder":
                 case "pick":
                     data.RequireAdmin();
@@ -140,7 +157,7 @@ sealed class MainWindow : Form
                     candidate = null;
                     string path;
                     if(action=="folder"){
-                        if(kind=="PO")throw new InvalidOperationException("PO cần một file.");
+
                         if(test)path=Path.Combine(workspace,kind);
                         else{
                             using var folder=new FolderBrowserDialog { Description="Chọn thư mục "+kind,UseDescriptionForTitle=true,ShowNewFolderButton=false };
@@ -150,20 +167,33 @@ sealed class MainWindow : Form
                         result=draft[kind]=await Task.Run(()=>ExcelSources.InspectFolder(path,kind));
                         break;
                     }
-                    if (test) path = SelfTest.FileFor(workspace,kind);
-                    else {
-                        using var picker = new OpenFileDialog { Filter="Excel (*.xlsx)|*.xlsx", Title="Chọn file cho "+kind };
-                        if (picker.ShowDialog(this) != DialogResult.OK) { result = false; break; }
-                        path=picker.FileName;
+                    var prior=draft[kind];
+                    string[] chosen;
+                    if(action=="remove"){
+                        var index=msg.GetProperty("index").GetInt32();
+                        if(prior.Selected==null||index<0||index>=prior.Selected.Length)throw new InvalidOperationException("Danh sách đã thay đổi.");
+                        chosen=prior.Selected.Where((_,i)=>i!=index).ToArray();
+                    }else{
+                        if(test) chosen=kind=="PO"?[SelfTest.FileFor(workspace,kind)]:
+                            Directory.GetFiles(Path.Combine(workspace,kind),"*.xlsx").Where(p=>!Path.GetFileName(p).StartsWith("~$")).OrderBy(p=>p).ToArray();
+                        else {
+                            using var picker=new OpenFileDialog { Filter="Excel (*.xlsx)|*.xlsx", Multiselect=true, Title="Chọn các file "+kind+" (Ctrl hoặc Shift)" };
+                            if(picker.ShowDialog(this)!=DialogResult.OK){result=false;break;}
+                            chosen=picker.FileNames;
+                        }
+                        if(action=="append"){
+                            if(prior.Files!=null&&prior.Selected==null)throw new InvalidOperationException("Đang dùng thư mục.");
+                            chosen=(prior.Selected??new[]{prior.Path}).Concat(chosen).ToArray();
+                        }
                     }
-                    result = draft[kind] = await Task.Run(() => ExcelSources.Inspect(path,kind));
+                    result=draft[kind]=await Task.Run(()=>ExcelSources.SelectFiles(chosen,kind));
                     break;
                 case "stage":
                     data.RequireAdmin();
                     candidate = null;
                     if(draft==null)throw new InvalidOperationException("Cần chọn lại nguồn.");
                     var choices = msg.GetProperty("choices").Deserialize<Dictionary<string,string>>()!;
-                    candidate = await Task.Run(() => ExcelSources.Stage(draft,choices));
+                    candidate = await Task.Run(() => ExcelSources.Stage(draft,choices,store.Prior()));
                     result = candidate.Payload;
                     break;
                 case "commit":
