@@ -87,7 +87,7 @@ static class AutoPO
         while(n>0){n--;s=(char)('A'+n%26)+s;n/=26;}
         return s;
     }
-    static void Patch(string file,EditPlan plan){
+    internal static void Patch(string file,EditPlan plan){
         using var zip=ZipFile.Open(file,ZipArchiveMode.Update);
         XDocument Load(string name){
             using var input=(zip.GetEntry(name)??throw new InvalidDataException("Không đọc được "+name)).Open();
