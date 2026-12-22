@@ -9,7 +9,7 @@ record ImportBatch(Dictionary<string,Source> Sources, Dictionary<string,List<obj
 {
     public List<Requisition> Entries {get;set;}=new();
     public List<EditPlan> Plans { get; }=new();
-    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous,pr=x.PrChanges,conflicts=x.Conflicts}) };
+    public object Payload => new { name="RequestSummary.db", updated=Updated, sheets=Sheets, sources=Sources,changes=Plans.Select(x=>new {file=Path.GetFileName(x.Path),add=x.Add,rows=x.Changes,ambiguous=x.Ambiguous,pr=x.PrChanges,notes=x.Notes.Count,conflicts=x.Conflicts}) };
 }
 
 static class ExcelSources
@@ -105,7 +105,9 @@ static class ExcelSources
             if(cols.Length>1)throw new InvalidDataException("Có nhiều cột PO. Hãy giữ một cột duy nhất.");
             var prs=rows[0].Select((h,i)=>(h,i)).Where(x=>IsPR(x.h)).ToArray();
             if(prs.Length>1)throw new InvalidDataException("Có nhiều cột PR.");
-            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i,prs.Length==0?-1:prs[0].i));
+            var reviews=rows[0].Select((h,i)=>(h,i)).Where(x=>Key(x.h)=="rsprreview").ToArray();
+            if(reviews.Length>1)throw new InvalidDataException("Có nhiều cột RS PR Review.");
+            plans.Add(new EditPlan(src.Path,actual,positions,cols.Length==0?-1:cols[0].i,prs.Length==0?-1:prs[0].i,reviews.Length==0?-1:reviews[0].i));
         }
         return (new Source(src.Path,actual,options.ToArray(),rows.Count-1,modified,length),rows);
     }
@@ -142,7 +144,7 @@ static class ExcelSources
             if(IsPO(headers[i]))
                 headers[i]="PO No.";
         }
-        foreach(string name in new[]{"PO No.","PR No.","Status","File Name"}){
+        foreach(string name in new[]{"PO No.","PR No.","Status","File Name","RS PR Review"}){
             if(!headers.Any(x=>Key(x)==Key(name)))headers.Add(name);
         }
         int file=headers.FindIndex(x=>Key(x)=="filename");

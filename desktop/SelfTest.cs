@@ -25,7 +25,10 @@ static class SelfTest
         ];
         if(only==3&&path.Contains("WK32"))sets[2]=[sets[2][0].Replace("|PO No.",""),sets[2][1].Replace("|4800000211","")];
         if(only==2)sets[1]=[sets[1][0],sets[1][path.Contains("2025")?1:2]];
-        if(only==3&&path.Contains("WK48"))sets[2][1]=sets[2][1].Replace("4800000211","4500000211");
+        if(only==3&&path.Contains("WK48")){
+            sets[2][0]+="|PR No.";
+            sets[2][1]=sets[2][1].Replace("4800000211","4500000211")+"|0044";
+        }
         string sheets="",refs="",types="";
         for(int i=1;i<=3;i++) {
             if(only!=0 && only!=i)continue;
@@ -63,8 +66,22 @@ static class SelfTest
             };
             var actual=ExcelSources.Stage(inputs,inputs.ToDictionary(k=>k.Key,k=>k.Value.Sheet==""?k.Value.Options.First():k.Value.Sheet));
             Log($"ME56 {actual.Entries.Count}, distinct {actual.Entries.Select(x=>x.Pr).Distinct().Count()}, WK48 {actual.Sheets["Request"].Count-1}, filled {actual.Plans.Single().PrChanges.Count}, flags {actual.Plans.Single().Conflicts.Count}");
-            if(actual.Entries.Count!=188||actual.Entries.Select(x=>x.Pr).Distinct().Count()!=177||actual.Sheets["Request"].Count!=19||actual.Plans.Single().PrChanges.Count!=0||actual.Plans.Single().Conflicts.Count!=18)throw new Exception("ME56 real file regression");
-            Log("PASS ME56 real export and WK48 no false assignment");
+            if(actual.Entries.Count!=188||actual.Entries.Select(x=>x.Pr).Distinct().Count()!=177||actual.Sheets["Request"].Count!=19||actual.Plans.Single().PrChanges.Count!=3||actual.Plans.Single().Notes.Count!=16)throw new Exception("ME56 real file regression");
+            var weekly=actual.Plans.Single();
+            if(!weekly.PrChanges.Select(x=>x.Pr).SequenceEqual(new[]{"33853576","33787353","33854014"})||
+                !weekly.Notes[10].StartsWith("Lệch")||weekly.Notes.Values.Count(x=>x.Contains("Không thấy SAP"))!=15)throw new Exception("Wrong ME56 review");
+            var copy=Path.Combine(root,"review-copy.xlsx");
+            File.Copy(weekly.Path,copy);
+            AutoPO.Patch(copy,weekly);
+            inputs["Request"]=ExcelSources.Inspect(copy,"Request");
+            var replay=ExcelSources.Stage(inputs,inputs.ToDictionary(k=>k.Key,k=>k.Value.Sheet==""?k.Value.Options.First():k.Value.Sheet));
+            if(replay.Plans.Single().Notes.Count!=0||replay.Plans.Single().PrChanges.Count!=0)throw new Exception("Review changes on rescan");
+            using(var archive=ZipFile.OpenRead(copy)){
+                using var reader=new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+                var xml=reader.ReadToEnd();
+                if(!xml.Contains("LEFT($")||!xml.Contains("33854014")||!xml.Contains("RS PR Review"))throw new Exception("Missing Excel highlighting");
+            }
+            Log("PASS WK48 3 PRs, 15 absent, 1 quantity warning, workbook formatting and repeat import");
         }
         var legacy=Path.Combine(root,"all.xlsx");
         Sample(legacy);
@@ -158,6 +175,7 @@ static class SelfTest
         var sources=store.Sources();
         if(!store.Prior().Contains(("123","001235")))throw new Exception("ME56 missing PR history");
         Log("PASS ME56 persisted SAP and PR");
+        await Wait("POGR.getRequestState().rows[1].review.includes('Không thấy cặp')","PR review in report after save");
         if(sources.Values.Select(s=>s.Path).Distinct().Count()!=4)throw new Exception("Missing persisted paths");
         void CheckDatabase() {
             using var db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=dbPath,Pooling=false,Mode=SqliteOpenMode.ReadOnly}.ConnectionString);
@@ -202,7 +220,7 @@ static class SelfTest
         if(checkedBatch.Sheets["PO"].Count!=5)throw new Exception("Multi PO");
         Log("PASS PO files from two directories and persisted Request list");
         var staged=ExcelSources.Stage(sources,choices);
-        if(staged.Plans.Any(p=>p.Add||p.Changes.Count!=0)||Directory.GetFiles(Path.Combine(root,"Request","RequestSummary-Backups"),"*.xlsx",SearchOption.AllDirectories).Length!=1)throw new Exception("Unexpected PO changes on second scan");
+        if(staged.Plans.Any(p=>p.Add||p.Changes.Count!=0)||Directory.GetFiles(Path.Combine(root,"Request","RequestSummary-Backups"),"*.xlsx",SearchOption.AllDirectories).Length!=2)throw new Exception("Unexpected PO changes on second scan");
         Log("PASS nearest subsequent PO written into missing column, backup and idempotent rescan");
         await Wait("POGR.getRequestState().rows[0].pr==='001235'","PR written and reloaded with leading zeros");
         var probe=new ImportBatch(new(),new(){
@@ -214,7 +232,7 @@ static class SelfTest
         if(probe.Plans[0].Changes.Single().Po!="near"||probe.Plans[0].Ambiguous!=1||!Equals(probe.Sheets["Request"][3][2],"manual"))throw new Exception("Date selection");
         Log("PASS same-day exclusion, tied dates and manual PO preservation");
         var byPr=new ImportBatch(new(),new(){
-            ["PO"]=[["Material","Purchase Order","Document Date","Purchase Requisition"],["A","wrong","2026-01-02","1"],["A","right","2026-01-04","2"]],
+            ["PO"]=[["Material","Purchase Order","Document Date","Purchase Requisition"],["A","wrong","2026-01-02","1"],["A","right","2025-01-04","2"]],
             ["Request"]=[["SAP No","Requested date","PO No.","PR No."],["A","2026-01-01","","2"],["A","2026-01-01","","2"],["A","2026-01-01","","3"]]
         },"");
         byPr.Plans.Add(new EditPlan("","",[1,2,3,4],2));

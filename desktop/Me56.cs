@@ -43,44 +43,55 @@ static class Me56
         batch.Entries=entries;
         var rows=batch.Sheets["Request"];var header=rows[0];
         int Column(params string[] names)=>Array.FindIndex(header,h=>names.Contains(ExcelSources.Key(h)));
-        int sap=Column("sapno","sapnumber","material"),qty=Column("qtyneedtoorder","requiredqty"),unit=Column("unit"),date=Column("requesteddate","requestdate"),pr=Array.FindIndex(header,ExcelSources.IsPR),po=Array.FindIndex(header,ExcelSources.IsPO);
-        if(new[]{sap,qty,unit,date,pr}.Any(i=>i<0))throw new InvalidDataException("Request · Cần SAP No, Requested date, Qty need to order và Unit để tìm PR.");
-        var tasks=new List<(EditPlan plan,int line,object?[] row,string material,DateTime day,decimal count,string u)>();
-        var used=new HashSet<(string,string)>();
-        var bySap=entries.ToLookup(r=>r.Sap);
-        int index=0;
-        foreach(var plan in batch.Plans)foreach(var line in plan.Rows.Skip(1)){
-            var row=rows[++index];
-            string Read(int i)=>AutoPO.Cell(row,i);
-            var code=AutoPO.Code(Read(sap));
-            var current=AutoPO.Code(Read(pr));
-            if(current!=""){
-                if(!used.Add((code,current)))plan.Conflicts.Add($"Dòng {line} · SAP {code} + PR {current} bị trùng, giữ nguyên để kiểm tra.");
-                continue;
-            }
-            if(AutoPO.Date(Read(date)) is not DateTime requested||!decimal.TryParse(Read(qty).Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var count)||count<=0||Read(unit)==""||code==""){
-                plan.Conflicts.Add($"Dòng {line} · thiếu SAP, ngày, số lượng hoặc đơn vị hợp lệ.");continue;
-            }
-            tasks.Add((plan,line,row,code,requested,count,Read(unit).ToUpperInvariant()));
-        }
+        int sap=Column("sapno","sapnumber","material"),qty=Column("qtyneedtoorder","requiredqty"),unit=Column("unit"),pr=Array.FindIndex(header,ExcelSources.IsPR),po=Array.FindIndex(header,ExcelSources.IsPO);
+        if(sap<0||pr<0)throw new InvalidDataException("Request · Thiếu SAP hoặc cột PR.");
+        var note=Array.FindIndex(header,h=>ExcelSources.Key(h)=="rsprreview");
         var ph=batch.Sheets["PO"][0];
         int ps=Array.FindIndex(ph,h=>ExcelSources.Key(h) is "material" or "materialnumber" or "sap"),pp=Array.FindIndex(ph,ExcelSources.IsPO),ppr=Array.FindIndex(ph,ExcelSources.IsPR);
         var refs=batch.Sheets["PO"].Skip(1).ToLookup(r=>(AutoPO.Code(AutoPO.Cell(r,ps)),AutoPO.Code(AutoPO.Cell(r,pp))),r=>AutoPO.Code(AutoPO.Cell(r,ppr)));
-        foreach(var t in tasks.OrderBy(t=>t.day)){
-            var existing=AutoPO.Code(AutoPO.Cell(t.row,po));
-            var known=refs[(t.material,existing)].Where(v=>existing!=""&&v!="").Distinct().ToArray();
-            var all=bySap[t.material].ToList();
-            var eligible=all.Where(x=>x.Release>=t.day&&x.Qty==t.count&&x.Unit==t.u&&
-                !used.Contains((x.Sap,x.Pr))&&!prior.Contains((x.Sap,x.Pr))&&
-                (known.Length==0||known.Length==1&&known[0]==x.Pr)).OrderBy(x=>x.Release).ToList();
-            string? reason=null;
-            if(eligible.Count==0)reason=all.Count==0?"Không thấy SAP trong ME56":
-                !all.Any(r=>r.Release>=t.day)?"Release Date trước ngày yêu cầu":
-                !all.Any(r=>r.Release>=t.day&&r.Qty==t.count&&r.Unit==t.u)?"Lệch số lượng hoặc đơn vị":"PR đã sử dụng hoặc không khớp PO";
-            else if(eligible.Count(x=>x.Release==eligible[0].Release)>1||all.Count(x=>x.Pr==eligible[0].Pr)>1)reason="Nhiều dòng PR phù hợp";
-            if(reason!=null){t.plan.Conflicts.Add($"Dòng {t.line} · SAP {t.material} · {reason}");continue;}
-            var choice=eligible[0];used.Add((choice.Sap,choice.Pr));t.row[pr]=choice.Pr;
-            t.plan.PrChanges.Add(new(t.line,t.material,existing,choice.Pr));
+        string Code(object?[] row,int i)=>AutoPO.Code(AutoPO.Cell(row,i));
+        var used=rows.Skip(1).Where(r=>Code(r,pr)!="").ToLookup(r=>(Code(r,sap),Code(r,pr)));
+        var bySap=entries.ToLookup(r=>r.Sap);
+        var tasks=new List<(EditPlan plan,int line,object?[] row,List<Requisition> choices,string error)>();
+        int index=0;
+        foreach(var plan in batch.Plans)foreach(var line in plan.Rows.Skip(1)){
+            var row=rows[++index];var code=Code(row,sap);var current=Code(row,pr);var existing=Code(row,po);
+            var known=refs[(code,existing)].Where(v=>existing!=""&&v!="").Distinct().ToArray();
+            var all=bySap[code].ToList();
+            var options=all.Where(x=>current!=""?x.Pr==current:!used.Contains((code,x.Pr))&&!prior.Contains((code,x.Pr))&&(known.Length==0||known.Contains(x.Pr))).ToList();
+            string error=code==""?"Thiếu SAP":
+                current!=""&&used[(code,current)].Count()>1?"Trùng SAP + PR "+current:
+                known.Length>1?"PO liên kết nhiều PR":
+                current!=""&&known.Length==1&&known[0]!=current?"PR không khớp PO":
+                all.Count==0?"Không thấy SAP trong ME56":
+                options.Count==0?(current!=""?"Không thấy cặp SAP + PR trong ME56":"PR đã sử dụng hoặc không khớp PO"):
+                options.Count>1?"Nhiều dòng PR cho cùng SAP, cần xác nhận":"";
+            tasks.Add((plan,line,row,options,error));
+        }
+        var claims=tasks.Where(t=>t.error==""&&Code(t.row,pr)=="").ToLookup(t=>t.choices[0]);
+        foreach(var t in tasks){
+            var row=t.row;string reason=t.error;var material=Code(row,sap);
+            if(reason==""){
+                var match=t.choices.Single();
+                if(Code(row,pr)==""&&claims[match].Count()>1)reason="Nhiều Request cùng khớp PR "+match.Pr;
+                else{
+                    if(Code(row,pr)==""){
+                        row[pr]=match.Pr;
+                        t.plan.PrChanges.Add(new(t.line,material,Code(row,po),match.Pr));
+                    }
+                    var q=AutoPO.Cell(row,qty);var u=AutoPO.Cell(row,unit);
+                    if(!decimal.TryParse(q.Replace(',','.'),NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var count)||count!=match.Qty||!u.Equals(match.Unit,StringComparison.OrdinalIgnoreCase))
+                        reason=$"Lệch SL/ĐVT · Request {q} {u} · PR {match.Pr} = {match.Qty:G29} {match.Unit}";
+                }
+            }
+            if(reason!=""){
+                t.plan.Conflicts.Add($"Dòng {t.line} · SAP {material} · {reason}");
+                if(!reason.StartsWith("Lệch"))t.plan.Blocked.Add(t.line);
+            }
+            if(AutoPO.Cell(row,note)!=reason){
+                row[note]=reason;
+                t.plan.Notes[t.line]=reason;
+            }
         }
     }
     public static void Save(SqliteCommand cmd,ImportBatch batch){
