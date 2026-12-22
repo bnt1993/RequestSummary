@@ -87,6 +87,9 @@ function renderSources(){
     const count=document.createElement("small");count.id="count-"+kind;
     count.textContent=preview?fmt(preview.sheets[kind].length-1)+" dòng":src.Modified?fmt(src.Count)+" đã lưu":"";
     name.append(title,count);
+    const hint=document.createElement("small");
+    hint.textContent=({GR:"Material document list",Request:"Order sparepart list · WK",PO:"PO.xlsx"})[kind];
+    name.append(hint);
     row.dataset.kind=kind;
     const file=document.createElement("div");file.className="src-file";file.id="path-"+kind;
     file.textContent=src.Selected?"Danh sách đã chọn":src.Path||"Chưa chọn dữ liệu";
@@ -254,6 +257,12 @@ id("sync-data").onclick=async()=>{
     }
   }catch(e){
     invalidatePreview();if(draftSources)renderSources();
+    const bad=sourceKinds.find(k=>e.message.startsWith(k+" ·"));
+    if(bad){
+      const row=id("pick-"+bad).closest(".src-row");
+      row.style.outline="2px solid #de6464";
+      row.scrollIntoView({block:"nearest"});
+    }
     syncInfo(e.message,true);
   }finally{sourceControls(false)}
 };

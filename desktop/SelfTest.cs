@@ -29,6 +29,10 @@ static class SelfTest
             sets[2][0]+="|PR No.";
             sets[2][1]=sets[2][1].Replace("4800000211","4500000211")+"|0044";
         }
+        if(only==3&&path.EndsWith("WK43.xlsx")){
+            sets[2][0]=sets[2][0].Replace("SAP No","SAP Number").Replace("Requested date","Request date")+"|Optional WK43";
+            sets[2][1]+="|Only43";
+        }
         string sheets="",refs="",types="";
         for(int i=1;i<=3;i++) {
             if(only!=0 && only!=i)continue;
@@ -100,6 +104,21 @@ static class SelfTest
         var old=ExcelSources.Kinds.ToDictionary(k=>k,k=>new Source(legacy,k,[k]));
         var oldBatch=ExcelSources.Stage(old,ExcelSources.Kinds.ToDictionary(k=>k,k=>k));
         if(oldBatch.Sheets["PO"].Count!=3)throw new Exception("Old workbook failed");
+        var wk42=Path.Combine(root,"WK42.xlsx");var wk43=Path.Combine(root,"WK43.xlsx");
+        Sample(wk42,3);Sample(wk43,3);
+        var mixed=new Dictionary<string,Source>(old){["GR"]=ExcelSources.SelectFiles([wk42,wk43],"GR")};
+        var selected=mixed.ToDictionary(x=>x.Key,x=>x.Value.Sheet);
+        try{ExcelSources.Stage(mixed,selected);throw new Exception("Request accepted in GR");}
+        catch(InvalidDataException ex)when(ex.Message.Contains("WK42.xlsx")&&ex.Message.Contains("Material document list")){}
+        Log("PASS wrong Request source in GR gives corrective instructions");
+        foreach(var paths in new[]{new[]{wk42,wk43},new[]{wk43,wk42}}){
+            mixed["GR"]=old["GR"];mixed["Request"]=ExcelSources.SelectFiles(paths,"Request");
+            var weeklyRows=ExcelSources.Stage(mixed,mixed.ToDictionary(x=>x.Key,x=>x.Value.Sheet)).Sheets["Request"];
+            var optional=Array.IndexOf(weeklyRows[0],"Optional WK43");
+            if(optional<0||weeklyRows.Count!=3||weeklyRows.Skip(1).Count(r=>Equals(r[optional],"Only43"))!=1||
+                weeklyRows.Skip(1).Any(r=>AutoPO.Cell(r,0)!="123"))throw new Exception("Weekly alignment");
+        }
+        Log("PASS WK42/WK43 optional headers in either order");
         int n=0;
         foreach(var kind in ExcelSources.Kinds) {
             Directory.CreateDirectory(Path.Combine(root,kind));

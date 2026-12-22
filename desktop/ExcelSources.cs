@@ -44,6 +44,7 @@ static class ExcelSources
                     throw new InvalidOperationException("Chưa chọn sheet.");
                 if(src.Files==null) {
                     var single=ReadOne(src,sheet,kind=="Request"?plans:null);
+                    ValidateHeader(kind,single.rows[0],Path.GetFileName(src.Path));
                     if(kind=="Request")PrepareRequest(single.rows,Path.GetFileName(src.Path));
                     sources[kind]=single.meta;
                     sheets[kind]=single.rows;
@@ -137,11 +138,41 @@ static class ExcelSources
         if(chosen.Length==1)return first;
         return new(chosen[0],Auto,[Auto,..first.Options],Files:chosen.Select(p=>new Member(Path.GetFileName(p),"",0,0,0)).ToArray(),Selected:chosen);
     }
+    static void ValidateHeader(string kind,object?[] header,string filename)
+    {
+        var keys=header.Select(Key).ToHashSet();
+        bool Has(params string[] aliases)=>aliases.Any(keys.Contains);
+        bool request=Has("requesteddate","requestdate")||Has("qtyneedtoorder","requiredqty");
+        bool gr=Has("movementtype","mvt");
+        if(kind!="Request"&&request&&!gr)
+            throw new InvalidDataException($"{filename} là dữ liệu Request. Hãy chọn file tuần ở Request. Tại {kind}, bấm Chọn lại file và chọn "+(kind=="GR"?"Material document list (*.xlsx).":"PO.xlsx."));
+        if(kind!="GR"&&gr&&!request)
+            throw new InvalidDataException($"{filename} là dữ liệu nhập kho. Hãy chọn file này ở GR.");
+        var missing=new List<string>();
+        void Need(string title,params string[] aliases){if(!Has(aliases))missing.Add(title);}
+        if(kind=="Request"){
+            Need("SAP No","sapno","sapnumber","material");
+            Need("Requested date","requesteddate","requestdate");
+            Need("Qty need to order","qtyneedtoorder","requiredqty");
+        }else if(kind=="GR"){
+            Need("Purchase order","purchaseorder","ponum");
+            Need("Material","material","materialnumber");
+            Need("Movement Type","movementtype","mvt");
+            Need("Quantity","qtyinunitofentry","quantity","qty");
+        }
+        if(missing.Count>0)throw new InvalidDataException(filename+" thiếu cột "+string.Join(", ",missing)+". Kiểm tra sheet và dòng tiêu đề.");
+    }
     static void PrepareRequest(List<object?[]> rows,string filename)
     {
         var headers=rows[0].ToList();
         for(int i=0;i<headers.Count;i++){
             if(i>0&&Key(headers[i-1])=="totalamount" && headers[i] is double)headers[i]="Summary value";
+            headers[i]=Key(headers[i]) switch{
+                "sapnumber" or "material"=>"SAP No",
+                "requestdate"=>"Requested date",
+                "requiredqty"=>"Qty need to order",
+                _=>headers[i]
+            };
             if(IsPR(headers[i]))headers[i]="PR No.";
             if(IsPO(headers[i]))
                 headers[i]="PO No.";
@@ -173,6 +204,7 @@ static class ExcelSources
                 var sheet=choice==Auto?current.Sheet:choice;
                 if(sheet=="")throw new InvalidDataException("Có nhiều sheet. Chọn tên sheet chung hoặc đặt tên sheet là "+kind+".");
                 var (meta,rows)=ReadOne(current,sheet,kind=="Request"?plans:null);
+                ValidateHeader(kind,rows[0],"Sheet "+meta.Sheet);
                 if(kind=="Request")PrepareRequest(rows,Path.GetFileName(path));
                 if(kind=="PO"){
                     var head=rows[0];
@@ -189,14 +221,27 @@ static class ExcelSources
                     if(fileIndex<0){fileIndex=header.Length;header=[..header,kind=="Request"?"File Name":"Source File"];}
                     merged.Add(header);
                 }
+                if(kind=="Request"){
+                    // Align weekly exports by header, padding absent optional fields.
+                    var extra=keys.Where(k=>!template.Contains(k)).ToArray();
+                    if(extra.Length>0){
+                        template=[..template,..extra];
+                        merged[0]=[..merged[0],..extra.Select(k=>rows[0][Array.IndexOf(keys,k)])];
+                        for(int r=1;r<merged.Count;r++){
+                            var previous=merged[r];
+                            Array.Resize(ref previous,template.Length);
+                            merged[r]=previous;
+                        }
+                    }
+                }
                 var order=template.Select(k=>Array.IndexOf(keys,k)).ToArray();
-                if(order.Contains(-1)||keys.Length!=template.Length)
+                if(kind!="Request"&&(order.Contains(-1)||keys.Length!=template.Length))
                     throw new InvalidDataException("Các cột khác file "+files[0].Name+". Kiểm tra dòng tiêu đề.");
                 var filename=Path.GetFileName(path);
                 for(int n=1;n<rows.Count;n++){
                     var row=rows[n];
                     var output=new object?[merged[0].Length];
-                    for(int j=0;j<order.Length;j++)output[j]=order[j]<row.Length?row[order[j]]:"";
+                    for(int j=0;j<order.Length;j++)output[j]=order[j]>=0&&order[j]<row.Length?row[order[j]]:"";
                     output[fileIndex]=filename;
                     merged.Add(output);
                 }
