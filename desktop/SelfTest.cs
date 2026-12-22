@@ -83,6 +83,18 @@ static class SelfTest
             }
             Log("PASS WK48 3 PRs, 15 absent, 1 quantity warning, workbook formatting and repeat import");
         }
+        var reverse=new ImportBatch(new(),new(){
+            ["PO"]=[["Pur. Doc.","Material","PO Quantity","OUn","Purch. Req."],["4811","A",2,"PC","0012"],["4812","B",3,"PC","0013"],["4813","C",5,"PC","0014"],["4814","D",7,"PC","0015"]],
+            ["Request"]=[["SAP No","Qty need to order","Unit","PO No.","PR No.","RS PR Review"],["A",3,"PC","4811","",""],["B",3,"PC","","",""],["C",2,"PC","","",""],["D",7,"PC","","0015",""]]
+        },"");
+        var reversePlan=new EditPlan("","",[1,2,3,4,5],3,4);
+        reverse.Plans.Add(reversePlan);
+        Me56.Prepare(reverse,Me56.Inspect(Path.Combine(root,"ME56.txt")),new());
+        AutoPO.Match(reverse);
+        if(!reversePlan.PrChanges.Select(x=>x.Pr).SequenceEqual(new[]{"0012","0013"})||
+            !reversePlan.Changes.Select(x=>x.Po).Order().SequenceEqual(new[]{"4812","4814"})||
+            !reversePlan.Notes[2].Contains("Lệch")||!reversePlan.Notes[4].Contains("Đề xuất"))throw new Exception("PO reverse lookup");
+        Log("PASS Purch. Req. with SAP absent from ME56, linked PO, unique pair, quantity review and reverse PR");
         var legacy=Path.Combine(root,"all.xlsx");
         Sample(legacy);
         var old=ExcelSources.Kinds.ToDictionary(k=>k,k=>new Source(legacy,k,[k]));

@@ -60,6 +60,8 @@ static class ExcelSources
             if(verify){batch.Sources["ME56"]=me;batch.Entries=Me56.Parse(me.Path);}
             else Me56.Prepare(batch,me,prior??new());
         }
+        else if(!verify&&batch.Sheets["PO"][0].Any(IsPR)&&batch.Sheets["PO"].Skip(1).Any(r=>AutoPO.Cell(r,Array.FindIndex(batch.Sheets["PO"][0],IsPR))!=""))
+            Me56.Prepare(batch,null,prior??new());
         if(!verify)AutoPO.Match(batch);
         return batch;
     }
